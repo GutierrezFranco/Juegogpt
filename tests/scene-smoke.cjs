@@ -21,3 +21,12 @@ sim.weather('clear');sim.render(moved,1300,false);assert.equal(cloud.visible,fal
 sim.weather('scattered');sim.render(moved,1400,false);assert(cloud.visible);
 sim.fov(58);assert.equal(rendered.at(-1).camera.fov,58);
 console.log('PASS cloud world anchoring, wind drift, clear/scattered weather and adjustable FOV');
+// Simulate Three r128 marking the terrain's compiled program as unusable.
+sim.renderer.properties={get(material){return material.uniforms?.wood?{currentProgram:{diagnostics:{runnable:false}}}:{};}};
+const groundShader=rendered[0].scene.children.find(o=>o.material?.uniforms?.wood);
+assert(groundShader&&groundShader.material.isShaderMaterial);
+sim.render(moved,1500,false);
+assert(sim.getTerrainState().automatic&&sim.getTerrainState().compatible);
+assert(groundShader.material.isMeshStandardMaterial);
+assert(groundShader.geometry.getAttribute('color'));
+console.log('PASS automatic terrain fallback replaces failed GLSL material with visible standard mesh');

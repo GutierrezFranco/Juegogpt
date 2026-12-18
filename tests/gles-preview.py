@@ -1,6 +1,8 @@
 import ctypes as C, ctypes.util, os, json
 from pathlib import Path
 import sys
+es3='--webgl2' in sys.argv
+if es3: sys.argv.remove('--webgl2')
 os.environ['EGL_PLATFORM']='surfaceless'
 E=C.CDLL('libEGL.so.1'); G=C.CDLL('libGLESv2.so.2')
 I=C.c_int; U=C.c_uint; V=C.c_void_p; F=C.c_float; S=C.c_char_p
@@ -10,11 +12,11 @@ D=func(E,'eglGetDisplay',V,[V])(None)
 major,minor=I(),I()
 assert func(E,'eglInitialize',U,[V,C.POINTER(I),C.POINTER(I)])(D,C.byref(major),C.byref(minor)), 'EGL init failed'
 assert func(E,'eglBindAPI',U,[U])(0x30A0)
-attrs=(I*17)(0x3033,1,0x3040,4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3025,24,0x3026,0,0x3038)
+attrs=(I*17)(0x3033,1,0x3040,0x40 if es3 else 4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3025,24,0x3026,0,0x3038)
 config=V();num=I();assert func(E,'eglChooseConfig',U,[V,C.POINTER(I),C.POINTER(V),I,C.POINTER(I)])(D,attrs,C.byref(config),1,C.byref(num)) and num.value
 size=(I*5)(0x3057,960,0x3056,540,0x3038)
 surface=func(E,'eglCreatePbufferSurface',V,[V,V,C.POINTER(I)])(D,config,size)
-ctx=func(E,'eglCreateContext',V,[V,V,V,C.POINTER(I)])(D,config,None,(I*3)(0x3098,2,0x3038))
+ctx=func(E,'eglCreateContext',V,[V,V,V,C.POINTER(I)])(D,config,None,(I*3)(0x3098,3 if es3 else 2,0x3038))
 assert func(E,'eglMakeCurrent',U,[V,V,V,V])(D,surface,surface,ctx)
 print('GLES renderer:',func(G,'glGetString',S,[U])(0x1F01).decode())
 glCreateShader=func(G,'glCreateShader',U,[U]); glShaderSource=func(G,'glShaderSource',None,[U,I,C.POINTER(S),C.POINTER(I)]);glCompileShader=func(G,'glCompileShader',None,[U]); getShader=func(G,'glGetShaderiv',None,[U,U,C.POINTER(I)]); logShader=func(G,'glGetShaderInfoLog',None,[U,I,C.POINTER(I),V])
@@ -31,9 +33,12 @@ def program(v,f):
  return p
 programs={}
 for s in json.loads(Path(sys.argv[1] if len(sys.argv)>1 else '/tmp/flight-shaders.json').read_text()):
- try: programs[s['type']]=program(s['vertex'],s['fragment']);print('PASS GLSL compile/link:',s['type'])
+ if es3:
+  s['vertex']='#version 300 es\n#define attribute in\n#define varying out\n'+s['vertex']
+  s['fragment']='#version 300 es\n#define varying in\n#define texture2D texture\nout highp vec4 pc_fragColor;\n#define gl_FragColor pc_fragColor\n'+s['fragment']
+ try: programs[s['type']]=program(s['vertex'],s['fragment']);print('PASS GLSL ES '+('3.00' if es3 else '1.00')+' compile/link:',s['type'])
  except Exception as e: print('FAIL',s['type'],e);raise
-if len(sys.argv)<3: sys.exit(0)
+if len(sys.argv)<3 or es3: sys.exit(0)
 # Actual custom-shader render preview with the game scene's Three.js geometry/matrices, excluding
 # standard-material meshes (cockpit, plants, buildings) and browser-specific PBR pipeline.
 import numpy as np,base64

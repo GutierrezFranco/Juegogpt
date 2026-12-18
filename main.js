@@ -61,7 +61,7 @@ function host(){
   let drag=null;const viewport=$('world');viewport.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];viewport.setPointerCapture(e.pointerId);});viewport.addEventListener('pointermove',e=>{if(!drag)return;sim.lookBy((e.clientX-drag[0])*.005,(e.clientY-drag[1])*.005);drag=[e.clientX,e.clientY];});for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,()=>drag=null);
   $('keyboard').onclick=()=>{link.release();$('network').textContent='Modo teclado · podés reconectar con los QR';};
   $('fullscreen').onclick=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else document.documentElement.webkitRequestFullscreen?.();}catch{}};
-  $('quality').onchange=()=>sim.quality(+$('quality').value);$('weather').onchange=()=>sim.weather($('weather').value);$('fov').onchange=()=>sim.fov(+$('fov').value);
+  $('quality').onchange=()=>sim.quality(+$('quality').value);$('terrain-compat').onchange=()=>sim.compatibility($('terrain-compat').checked);$('weather').onchange=()=>sim.weather($('weather').value);$('fov').onchange=()=>sim.fov(+$('fov').value);
   window.addEventListener('keydown',e=>{if(e.target?.matches('select,input,button')&&e.key!=='Escape')return;const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys[k]=true;if(e.repeat)return;if(k==='escape')setPaused(!paused);if(k==='g')action('gear');if(k==='b')action('brake');if(k==='r')reset(lastMode);if(k==='c')action('view');if(k==='0')action('lookcenter');});
   window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>keys={});
   // Remove focus on flight start so keyboard controls work immediately after clicking a button.
@@ -83,7 +83,7 @@ function host(){
       }
     }
     sim.lookBy(((keys.j?1:0)-(keys.l?1:0))*dt*1.5,((keys.i?1:0)-(keys.k?1:0))*dt*1.2);
-    if(now-navLast>120){
+    if(now-navLast>120){const terrain=sim.getTerrainState?.();if(terrain){$('terrain-status').classList.toggle('hide',!terrain.compatible);$('terrain-compat').checked=terrain.compatible;$('terrain-compat').disabled=terrain.automatic;}
       if(stability||$('diag').checked){const deg=180/Math.PI,pct=x=>Math.round(x*100)+'%',num=(x,d=1)=>Number(x).toFixed(d);
         $('diag-mode').textContent=stability?'PRUEBA · MANDOS IGNORADOS':'DIAGNÓSTICO · MANDOS ACTIVOS';
         $('diag-input').textContent='Cabeceo '+pct(rawPitch)+' → '+pct(filteredPitch)+' · Alabeo '+pct(rawRoll)+' → '+pct(filteredRoll);

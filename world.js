@@ -37,10 +37,10 @@ function terrainMaterial(){
     vec3 lin(vec3 c){return pow(max(c,vec3(.001)),vec3(2.2));}
     void main(){
       vec2 p=wPos.xz;vec3 n=normalize(wNormal);float h=wPos.y;
-      float big=fractal(p/1900.0+vec2(5.0,19.0));float patch=fractal(p/440.0+vec2(7.1,3.0));
+      float big=fractal(p/1900.0+vec2(5.0,19.0));float biomePatch=fractal(p/440.0+vec2(7.1,3.0));
       float slope=1.0-max(0.0,n.y);
-      float wooded=smoothstep(.45,.64,big*.69+patch*.31)*smoothstep(25.0,150.0,h)*(1.0-smoothstep(.13,.31,slope));
-      float rocky=max(smoothstep(.065,.32,slope),smoothstep(1100.0,1750.0,h)*.78)*smoothstep(.28,.62,patch)*.91;
+      float wooded=smoothstep(.45,.64,big*.69+biomePatch*.31)*smoothstep(25.0,150.0,h)*(1.0-smoothstep(.13,.31,slope));
+      float rocky=max(smoothstep(.065,.32,slope),smoothstep(1100.0,1750.0,h)*.78)*smoothstep(.28,.62,biomePatch)*.91;
       float agriculture=(1.0-smoothstep(.015,.12,slope))*(1.0-smoothstep(110.0,400.0,h))*smoothstep(.38,.57,big)*smoothstep(100.0,530.0,abs(p.x));
       float dist=length(cameraPosition-wPos);
       vec2 r=mat2(.82,-.57,.57,.82)*p;
@@ -71,10 +71,22 @@ function terrainMaterial(){
 }
 function create(scene){
   const mat=terrainMaterial(),tiles=[],size=4000,half=32000,count=16,BASE=24,FINE=96;
+  let compatible=false,autoFallback=false;
+  const simpleMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,map:mat.uniforms.grass.value,roughness:1,metalness:0});
+  function prepareSimple(geo,tile){
+    if(geo.getAttribute('color'))return;const pos=geo.attributes.position,uv=geo.attributes.uv,col=new Float32Array(pos.count*3);
+    for(let i=0;i<pos.count;i++){const x=pos.getX(i)+tile.x,z=pos.getZ(i)+tile.z,h=pos.getY(i),n=rough(x/1700,z/1700);const rock=smooth(810,1550,h);uv.setXY(i,x/115,z/115);col[i*3]=.61+.20*n+rock*.13;col[i*3+1]=.68+.16*n-rock*.10;col[i*3+2]=.43+.25*n+rock*.23;}
+    uv.needsUpdate=true;geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+  }
+  function setCompatibility(on,automatic=false){if(automatic)autoFallback=true;on=!!on||autoFallback;if(on===compatible)return;compatible=on;
+    for(const t of tiles){if(on){prepareSimple(t.low,t);prepareSimple(t.mesh.geometry,t);}t.mesh.material=on?simpleMat:mat;}
+    if(on)simpleMat.map=mat.uniforms.grass.value;
+  }
+  function checkRenderer(renderer){const program=renderer.properties?.get(mat)?.currentProgram;if(!compatible&&program?.diagnostics?.runnable===false){setCompatibility(true,true);console.warn('Pulso Flight: terreno compatible activado al detectar un shader no compilado');}return {compatible,automatic:autoFallback};}
   function geometry(tile,res){
     const geo=new THREE.PlaneGeometry(size,size,res,res);geo.rotateX(-Math.PI/2);const a=geo.attributes.position;
     for(let i=0;i<a.count;i++)a.setY(i,P.terrain(a.getX(i)+tile.x,a.getZ(i)+tile.z));
-    geo.computeVertexNormals();return geo;
+    geo.computeVertexNormals();if(compatible)prepareSimple(geo,tile);return geo;
   }
   function stitch(geo,res){
     if(res===BASE)return;const a=geo.attributes.position,step=res/BASE;
@@ -147,11 +159,11 @@ function create(scene){
     #include <encodings_fragment>
     }`});
   const water=new THREE.Mesh(new THREE.PlaneGeometry(6600,9000),waterMat);water.rotation.x=-Math.PI/2;water.position.set(5500,.015,-6200);scene.add(water);
-  function tick(s){update(s);waterMat.uniforms.uTime.value=s.elapsed;}
+  function tick(s){update(s);waterMat.uniforms.uTime.value=s.elapsed;if(compatible&&simpleMat.map!==mat.uniforms.grass.value){simpleMat.map=mat.uniforms.grass.value;simpleMat.needsUpdate=true;}}
   // Make the airport tiles fine before flight begins.
   for(const t of tiles.filter(t=>Math.hypot(t.x,t.z-470)<4300)){const g=geometry(t,FINE);stitch(g,FINE);t.mesh.geometry=g;t.res=FINE;}
   update({x:0,z:470});
-  return {update:tick,setQuality,setCloudShadow};
+  return {update:tick,setQuality,setCloudShadow,setCompatibility,checkRenderer};
 }
 root.FlightWorld={create,sunDir};
 })(window);

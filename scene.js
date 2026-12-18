@@ -25,6 +25,8 @@ function createCockpit(airframe){
   const g=new THREE.Group();airframe.add(g);
   const grain=surfaceTexture('grain'),brush=surfaceTexture('metal');
   const dark=new THREE.MeshStandardMaterial({color:0x343b3d,roughness:.79,metalness:.14,bumpMap:grain,bumpScale:.007}), edge=new THREE.MeshStandardMaterial({color:0x505b5f,roughness:.49,metalness:.46,bumpMap:brush,bumpScale:.003}), rubber=new THREE.MeshStandardMaterial({color:0x10181a,roughness:.94,bumpMap:grain,bumpScale:.012}),metal=new THREE.MeshStandardMaterial({color:0x9aa5a4,roughness:.31,metalness:.78,bumpMap:brush,bumpScale:.002}),switchMat=new THREE.MeshStandardMaterial({color:0x78847f,roughness:.48,metalness:.24}),black=new THREE.MeshStandardMaterial({color:0x121b20,roughness:.72,bumpMap:grain,bumpScale:.004});
+  // r128 stores numeric colors in linear space; convert intended sRGB panel colors to linear.
+  for(const m of [dark,edge,rubber,metal,switchMat,black]){m.color.convertSRGBToLinear();m.envMapIntensity=.30;}
   function add(m){g.add(m);return m;}
   // Instrument coaming and recessed cockpit panels, modeled in real view space.
   const dash=shapeMesh([[-1.30,-.92],[-1.23,-.49],[-.78,-.41],[-.54,-.39],[-.40,-.32],[.40,-.32],[.54,-.39],[.78,-.41],[1.23,-.49],[1.30,-.92]],.10,dark);dash.position.z=-1.16;add(dash);
@@ -57,7 +59,7 @@ function createCockpit(airframe){
   labelPlate('AVIONICS',-.75,-.54,-.79,.17,.044,-1.18);
   labelPlate('ELECTRICAL',.75,-.54,-.79,.17,.044,-1.18);
   // Windshield HUD glass, transparent tint and fine edge.
-  const glass=new THREE.Mesh(new THREE.PlaneGeometry(.52,.39),new THREE.MeshBasicMaterial({color:0x9fdfbd,transparent:true,opacity:.045,depthWrite:false,side:THREE.DoubleSide}));glass.position.set(0,-.066,-1.43);add(glass);
+  const glass=new THREE.Mesh(new THREE.PlaneGeometry(.52,.39),new THREE.MeshBasicMaterial({color:0x9fdfbd,transparent:true,opacity:.033,depthWrite:false,side:THREE.DoubleSide}));glass.position.set(0,-.066,-1.43);add(glass);
   const points=[[-.26,-.26,-1.425],[-.26,.13,-1.425],[.26,.13,-1.425],[.26,-.26,-1.425]].map(v=>new THREE.Vector3(...v));add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0x6a9a88,transparent:true,opacity:.58})));
   // Display screens are live textures, not a flat overlay.
   const screens=[];
@@ -107,13 +109,13 @@ function createCockpit(airframe){
   for(const x of [-.22,.22]){const strap=meshBox(.085,.70,.018,edge,x,-.11,.665);strap.rotation.z=x*.37;add(strap);}
   // HUD texture directly placed in cockpit 3D space; display black is transparent.
   const cv=document.createElement('canvas');cv.width=768;cv.height=576;const hctx=cv.getContext('2d'),htex=new THREE.CanvasTexture(cv);htex.encoding=THREE.sRGBEncoding;
-  const hudMesh=new THREE.Mesh(new THREE.PlaneGeometry(.69,.518),new THREE.MeshBasicMaterial({map:htex,transparent:true,depthWrite:false,opacity:.97}));hudMesh.position.set(0,-.04,-1.44);hudMesh.renderOrder=10;add(hudMesh);
+  const hudMesh=new THREE.Mesh(new THREE.PlaneGeometry(.69,.518),new THREE.MeshBasicMaterial({map:htex,transparent:true,depthWrite:false,opacity:1,toneMapped:false}));hudMesh.position.set(0,-.04,-1.44);hudMesh.renderOrder=10;add(hudMesh);
   // Slight cockpit-specific lighting for materials without lighting the entire world.
   const fill=new THREE.PointLight(0xc7e2f0,.42,3);fill.position.set(0,.30,-.25);g.add(fill);
   function update(s){
     needle.rotation.z=-s.y*.0006;lever.rotation.x=(.5-s.throttle)*1.08;stickPivot.rotation.set(-P.clamp(s.omega.x,-1,1)*.20,0,P.clamp(s.omega.z,-2.5,2.5)*.13);
     const knots=Math.round(s.ias*1.94384),alt=Math.round(s.y*3.28084),heading=(Math.round(s.heading*180/Math.PI)+360)%360;
-    const h=hctx;h.clearRect(0,0,768,576);h.strokeStyle='#a4ffad';h.fillStyle='#a4ffad';h.lineWidth=2.6;h.font='26px monospace';h.textAlign='center';
+    const h=hctx;h.clearRect(0,0,768,576);h.strokeStyle='#b6ffb0';h.fillStyle='#b6ffb0';h.shadowColor='rgba(2,29,8,.85)';h.shadowBlur=5;h.lineWidth=3.4;h.font='26px monospace';h.textAlign='center';
     const line=(x1,y1,x2,y2)=>{h.beginPath();h.moveTo(x1,y1);h.lineTo(x2,y2);h.stroke();};
     h.save();h.translate(384,266);h.rotate(s.bank);const pitchDeg=s.pitch*57.2958;for(let p=-40;p<=40;p+=5){const y=(pitchDeg-p)*10;if(Math.abs(y)>160)continue;let w=p===0?100:48;line(-w-17,y,-17,y);line(17,y,w+17,y);if(p%10===0){h.font='19px monospace';h.fillText(String(p),-w-34,y+6);h.fillText(String(p),w+34,y+6);}}h.restore();
     // Flight-path vector: where velocity really points, distinct from the nose.
@@ -139,8 +141,8 @@ function create(container){
   const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db7c6);scene.fog=new THREE.FogExp2(0xa7c1ce,.000041);scene.environment=makeEnvironment();
   const airframe=new THREE.Group();scene.add(airframe);const camera=new THREE.PerspectiveCamera(67,innerWidth/innerHeight,.035,95000);airframe.add(camera);
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let renderQuality=1;function pixelRatio(){const budget=renderQuality<.9?1152000:renderQuality>1?3500000:2073600;return Math.min(renderQuality,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight)));}renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth,innerHeight);renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;container.appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0xc7dafa,0x766b52,.92));
-  const light=new THREE.DirectionalLight(0xffecd3,2.25);light.position.copy(root.FlightWorld.sunDir.clone().multiplyScalar(10000));scene.add(light);
+  scene.add(new THREE.HemisphereLight(0xc7dafa,0x766b52,.78));
+  const light=new THREE.DirectionalLight(0xffecd3,1.82);light.position.copy(root.FlightWorld.sunDir.clone().multiplyScalar(10000));scene.add(light);
   const world=root.FlightWorld.create(scene),weather=root.FlightWeather.create(scene);world.setCloudShadow(weather.getShadow());
   const asphalt=noiseTexture('asphalt');asphalt.repeat.set(9,340);const runwayMat=new THREE.MeshStandardMaterial({color:0x48494b,map:asphalt,roughness:.98});
   function flat(w,l,x,z,mat,y=.14){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,l),mat);m.rotation.x=-Math.PI/2;m.position.set(x,y,z);scene.add(m);return m;}
@@ -169,6 +171,7 @@ function create(container){
   const signMat=new THREE.MeshStandardMaterial({color:0xe5ba42,roughness:.85}),signText=canvasTexture(256,96,c=>{c.fillStyle='#e4b83e';c.fillRect(0,0,256,96);c.fillStyle='#202521';c.font='bold 65px sans-serif';c.textAlign='center';c.fillText('A  →',128,72);});
   for(let z=500;z>-2200;z-=450){scene.add(meshBox(2.9,.86,.16,signMat,36,.72,z));const face=new THREE.Mesh(new THREE.PlaneGeometry(2.75,.77),new THREE.MeshBasicMaterial({map:signText}));face.position.set(36,.72,z+.085);scene.add(face);}
   const cockpit=createCockpit(airframe),jet=root.FlightAircraft.create();airframe.add(jet.group);
+  let terrainState={compatible:false,automatic:false};
   let hudLast=0,view='cockpit',lookYaw=0,lookPitch=0,actualYaw=0,actualPitch=0,previous=0;
   function toggleView(){view=view==='cockpit'?'chase':'cockpit';centerView();return view;}
   function centerView(){lookYaw=lookPitch=0;}
@@ -183,11 +186,11 @@ function create(container){
     if(view==='chase'){camera.position.set(0,3.4,15.5);camera.rotation.set(-.16+actualPitch,actualYaw,0,'YXZ');}
     else {camera.position.set(0,bump,0);camera.rotation.set(actualPitch+bump,actualYaw,0,'YXZ');}
     airframe.updateMatrixWorld(true);const atm=weather.update(s,camera);world.setCloudShadow(weather.getShadow(),atm.dx,atm.dz);
-    if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);
+    if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);terrainState=world.checkRenderer(renderer);
   }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth,innerHeight);}
   window.addEventListener('resize',resize);
-  return {render,toggleView,centerView,lookBy,getView:()=>view,weather(m){weather.setMode(m);world.setCloudShadow(weather.getShadow());},fov(n){camera.fov=P.clamp(n,52,85);camera.updateProjectionMatrix();},quality(n){renderQuality=n;world.setQuality(n);weather.setQuality(n);resize();},renderer};
+  return {render,toggleView,centerView,lookBy,getView:()=>view,getTerrainState:()=>terrainState,compatibility(on){world.setCompatibility(on);},weather(m){weather.setMode(m);world.setCloudShadow(weather.getShadow());},fov(n){camera.fov=P.clamp(n,52,85);camera.updateProjectionMatrix();},quality(n){renderQuality=n;world.setQuality(n);weather.setQuality(n);resize();},renderer};
 }
 root.FlightScene={create};
 })(window);
