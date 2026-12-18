@@ -25,7 +25,7 @@ function height(x,z){
  // The old fictional north/south runway is kept as a local gameplay overlay.
  const h=raw(clamp(x,-radius-1000,radius+1000),clamp(z,-radius-1000,radius+1000))-datum;
  const f=smooth(180,650,Math.abs(x)),g=smooth(1850,2450,Math.abs(z+1020));
- return h*(1-(1-f)*(1-g));
+ const blend=1-(1-f)*(1-g);return blend===0?0:h*blend;
 }
 async function loadImage(url){
  const ctrl=new AbortController(), timeout=setTimeout(()=>ctrl.abort(),18000);
