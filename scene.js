@@ -57,15 +57,18 @@ function createCockpit(airframe){
   const fill=new THREE.PointLight(0xc7e2f0,.7,3);fill.position.set(0,.30,-.25);g.add(fill);
   function update(s){
     needle.rotation.z=-s.y*.0006;
-    const knots=Math.round(s.v*1.94384),alt=Math.round(s.y*3.28084),heading=(Math.round(s.heading*180/Math.PI)+360)%360;
+    const knots=Math.round(s.ias*1.94384),alt=Math.round(s.y*3.28084),heading=(Math.round(s.heading*180/Math.PI)+360)%360;
     const h=hctx;h.clearRect(0,0,768,576);h.strokeStyle='#a4ffad';h.fillStyle='#a4ffad';h.lineWidth=2.6;h.font='26px monospace';h.textAlign='center';
     const line=(x1,y1,x2,y2)=>{h.beginPath();h.moveTo(x1,y1);h.lineTo(x2,y2);h.stroke();};
     h.save();h.translate(384,266);h.rotate(s.bank);const pitchDeg=s.pitch*57.2958;for(let p=-40;p<=40;p+=5){const y=(pitchDeg-p)*10;if(Math.abs(y)>160)continue;let w=p===0?100:48;line(-w-17,y,-17,y);line(17,y,w+17,y);if(p%10===0){h.font='19px monospace';h.fillText(String(p),-w-34,y+6);h.fillText(String(p),w+34,y+6);}}h.restore();
+    // Flight-path vector: where velocity really points, distinct from the nose.
+    if(s.v>20){const vb=s.vel.clone().applyQuaternion(s.q.clone().invert());if(vb.z<0){const vx=384+clamp(vb.x/-vb.z,-.45,.45)*430,vy=266-clamp(vb.y/-vb.z,-.33,.33)*430;h.beginPath();h.arc(vx,vy,11,0,Math.PI*2);h.stroke();line(vx-24,vy,vx-11,vy);line(vx+11,vy,vx+24,vy);line(vx,vy-11,vx,vy-23);}}
+    const nav=root.FlightNav.info(s);h.font='18px monospace';h.fillText('BASE '+nav.bearingText+' '+nav.distance.toFixed(1)+'KM',384,493);h.fillText(nav.turnText,384,518);
     h.lineWidth=3;line(338,266,371,266);line(397,266,430,266);line(371,266,384,276);line(384,276,397,266);
     h.strokeRect(78,244,106,48);h.strokeRect(584,244,106,48);h.font='31px monospace';h.fillText(knots,131,277);h.fillText(alt,637,277);
     h.font='22px monospace';h.fillText('SPD',131,232);h.fillText('ALT',637,232);h.strokeRect(337,42,94,38);h.font='28px monospace';h.fillText(String(heading).padStart(3,'0'),384,70);
     h.font='19px monospace';for(let i=-3;i<=3;i++){const x=384+i*57;line(x,89,x,100);if(i!==0)h.fillText(String(((heading+i*10+360)%360)).padStart(3,'0'),x,123);}
-    h.font='22px monospace';h.fillText(s.gear?'GEAR DOWN':'GEAR UP',384,429);if(s.brake)h.fillText('AIR BRAKE',384,459);h.fillText(s.load.toFixed(1)+' G',136,394);if(s.stall){h.fillStyle='#ffc27b';h.fillText('STALL',384,393);}htex.needsUpdate=true;
+    h.font='22px monospace';h.fillText(s.gearPos>.999?'GEAR DOWN':s.gearPos<.001?'GEAR UP':'GEAR TRANSIT',384,429);if(s.brake)h.fillText('AIR BRAKE',384,459);h.fillText(s.load.toFixed(1)+' G',136,394);h.fillText('M '+s.mach.toFixed(2),136,424);if(s.stall){h.fillStyle='#ffc27b';h.fillText('STALL',384,393);}htex.needsUpdate=true;
     for(const {kind,c,tex} of screens){c.fillStyle='#0a1e1b';c.fillRect(0,0,512,384);c.strokeStyle='#649e76';c.lineWidth=2;c.strokeRect(9,9,494,365);c.fillStyle='#a8f5b7';c.font='bold 23px monospace';c.textAlign='left';c.fillText(kind==='flight'?'FLIGHT DATA':'ENGINE / FUEL',22,38);c.font='24px monospace';
       if(kind==='flight'){
         c.save();c.beginPath();c.rect(28,64,228,245);c.clip();c.translate(142,186);c.rotate(s.bank);c.translate(0,s.pitch*148);c.fillStyle='#385a6d';c.fillRect(-360,-350,720,350);c.fillStyle='#715a3b';c.fillRect(-360,0,720,350);c.strokeStyle='#f1edc9';c.lineWidth=3;c.beginPath();c.moveTo(-360,0);c.lineTo(360,0);c.stroke();c.restore();c.strokeStyle='#8fce9e';c.strokeRect(28,64,228,245);c.beginPath();c.moveTo(70,186);c.lineTo(125,186);c.lineTo(142,197);c.lineTo(159,186);c.lineTo(214,186);c.stroke();c.fillStyle='#9bebaf';c.fillText('IAS '+knots,277,89);c.fillText('ALT '+alt,277,139);c.fillText('VS '+Math.round(s.vs*197),277,189);c.fillText('HDG '+heading,277,239);c.fillText('BANK '+Math.round(s.bank*57.3),277,289);c.fillText(s.ground?'GROUND':'AIRBORNE',28,346);
@@ -75,17 +78,14 @@ function createCockpit(airframe){
         c.fillStyle=s.throttle>.82?'#e9af69':'#a8f5b7';c.fillText(s.throttle>.82?'AFTERBURNER':'NORMAL POWER',24,349);
       }tex.needsUpdate=true;}
   }
-  return {update};
+  return {group:g,update};
 }
 function create(container){
   const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db7c6);scene.fog=new THREE.FogExp2(0xa9b9bc,.000045);
   const airframe=new THREE.Group();scene.add(airframe);const camera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,.035,95000);airframe.add(camera);
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;container.appendChild(renderer.domElement);
   const dome=sky(scene,camera);scene.add(new THREE.HemisphereLight(0xd3e4f5,0x6b5944,1.4));const light=new THREE.DirectionalLight(0xffe0ae,2.1);light.position.set(-5200,2800,-8200);scene.add(light);
-  const geo=new THREE.PlaneGeometry(64000,64000,384,384);geo.rotateX(-Math.PI/2);const p=geo.attributes.position,colors=[];const col=new THREE.Color(),rock=new THREE.Color(0x827b68),grass=new THREE.Color(0x596d43),sand=new THREE.Color(0x8b805c);
-  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),y=P.terrain(x,z);p.setY(i,y);let slopes=Math.hypot(P.terrain(x+42,z)-P.terrain(x-42,z),P.terrain(x,z+42)-P.terrain(x,z-42))/84;let noise=.5+.5*Math.sin(x*.0019+Math.cos(z*.006))*Math.cos(z*.0021);col.copy(grass).lerp(sand,noise*.55).lerp(rock,clamp(slopes*1.7+Math.max(0,y-630)/700,0,1));if(y<4&&Math.abs(x)>2500)col.lerp(sand,.8);col.multiplyScalar(.84+.22*noise);colors.push(col.r,col.g,col.b);}
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();const tex=noiseTexture('land');tex.repeat.set(2100,2100);scene.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,map:tex,roughness:1})));
-  const water=new THREE.Mesh(new THREE.CircleGeometry(1,100),new THREE.MeshStandardMaterial({color:0x447e90,roughness:.26,metalness:.15}));water.rotation.x=-Math.PI/2;water.scale.set(3500,5500,1);water.position.set(5500,.35,-6200);scene.add(water);
+  const world=root.FlightWorld.create(scene);
   const asphalt=noiseTexture('asphalt');asphalt.repeat.set(9,340);const runwayMat=new THREE.MeshStandardMaterial({color:0x48494b,map:asphalt,roughness:.98});
   function flat(w,l,x,z,mat,y=.14){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,l),mat);m.rotation.x=-Math.PI/2;m.position.set(x,y,z);scene.add(m);return m;}
   flat(60,3300,0,-1020,runwayMat);const paint=new THREE.MeshStandardMaterial({color:0xe2e1d5,roughness:1});for(let z=480;z>-2620;z-=72)flat(1.25,34,0,z,paint,.18);for(const x of [-28,28])flat(.8,3260,x,-1020,paint,.18);for(const z of [550,-2600])for(let i=0;i<10;i++)flat(2.7,36,-24.3+i*5.4,z,paint,.2);
@@ -95,12 +95,24 @@ function create(container){
   const hangarMat=new THREE.MeshStandardMaterial({color:0x8b9293,roughness:.82}),roofMat=new THREE.MeshStandardMaterial({color:0x545d5e,roughness:.8}),glassMat=new THREE.MeshStandardMaterial({color:0x304854,roughness:.25,metalness:.15}),doorMat=new THREE.MeshStandardMaterial({color:0x626b69,roughness:.82});
   for(let j=0;j<6;j++){let z=200-j*100,x=208;scene.add(meshBox(40,11,36,hangarMat,x,5.5,z));const roof=new THREE.Mesh(new THREE.CylinderGeometry(27,27,36,3,1,false,Math.PI/2),roofMat);roof.rotation.x=Math.PI/2;roof.scale.set(1,.73,.26);roof.position.set(x,12,z);scene.add(roof);scene.add(meshBox(.25,8,24,doorMat,x-20.2,4.2,z));for(let k=0;k<5;k++)scene.add(meshBox(.28,1.3,3,glassMat,x-20.5,9,z-9+k*4.5));}
   scene.add(meshBox(8,24,8,hangarMat,160,12,400));scene.add(meshBox(15,5,15,glassMat,160,24,400));scene.add(meshBox(16,1,16,roofMat,160,27,400));
-  const random=seedRandom(64),nTrees=6500,trees=new THREE.InstancedMesh(new THREE.ConeGeometry(3.4,11,7),new THREE.MeshStandardMaterial({color:0x4c603b,roughness:1}),nTrees);const treeColor=new THREE.Color();for(let i=0;i<nTrees;i++){let x=(random()-.5)*26000,z=(random()-.5)*30000,h=P.terrain(x,z);if(Math.abs(x)<340||h<2){dummy.position.set(0,-80,0)}else dummy.position.set(x,h+5,z);dummy.rotation.y=random()*6.28;dummy.scale.set(.65+random()*.65,.7+random()*.95,.65+random()*.65);dummy.updateMatrix();trees.setMatrixAt(i,dummy.matrix);treeColor.setHSL(.25+random()*.06,.28,.24+random()*.12);trees.setColorAt(i,treeColor);}scene.add(trees);
-  const cockpit=createCockpit(airframe);let hudLast=0;const orientation=new THREE.Euler(0,0,0,'YXZ');
-  function render(s,now,shake){airframe.position.set(s.x,s.y,s.z);orientation.set(s.pitch,-s.heading,-s.bank,'YXZ');airframe.quaternion.setFromEuler(orientation);dome.position.copy(airframe.position);camera.position.set(0,shake?Math.sin(now*.027)*.0015*Math.min(1,s.v/90):0,0);camera.rotation.set(shake?Math.sin(now*.031)*.0009*Math.min(1,s.v/90):0,0,0);if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);}
+  const cockpit=createCockpit(airframe),jet=root.FlightAircraft.create();airframe.add(jet.group);
+  let hudLast=0,view='cockpit',lookYaw=0,lookPitch=0,actualYaw=0,actualPitch=0,previous=0;
+  function toggleView(){view=view==='cockpit'?'chase':'cockpit';centerView();return view;}
+  function centerView(){lookYaw=lookPitch=0;}
+  function lookBy(yaw,pitch){lookYaw=clamp(lookYaw+yaw,-2.45,2.45);lookPitch=clamp(lookPitch+pitch,-.9,.9);}
+  function render(s,now,shake){
+    const dt=Math.min(.1,Math.max(0,(now-(previous||now))/1000));previous=now;
+    airframe.position.set(s.x,s.y,s.z);airframe.quaternion.copy(s.q);dome.position.copy(airframe.position);world.update(s);
+    cockpit.group.visible=view==='cockpit';jet.group.visible=view==='chase';jet.update(s,now);
+    actualYaw=P.approach(actualYaw,lookYaw,12,dt);actualPitch=P.approach(actualPitch,lookPitch,12,dt);
+    const bump=shake?Math.sin(now*.027)*.0025*Math.min(1,s.v/90)*(s.stall?3:1):0;
+    if(view==='chase'){camera.position.set(0,3.4,15.5);camera.rotation.set(-.16+actualPitch,actualYaw,0,'YXZ');}
+    else {camera.position.set(0,bump,0);camera.rotation.set(actualPitch+bump,actualYaw,0,'YXZ');}
+    if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);
+  }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}
   window.addEventListener('resize',resize);
-  return {render,quality(n){renderer.setPixelRatio(Math.min(n,devicePixelRatio));resize();},renderer};
+  return {render,toggleView,centerView,lookBy,getView:()=>view,quality(n){renderer.setPixelRatio(Math.min(n,devicePixelRatio));world.setQuality(n);resize();},renderer};
 }
 root.FlightScene={create};
 })(window);

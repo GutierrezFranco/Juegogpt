@@ -1,29 +1,25 @@
-# Pulso Flight — estado actual
-Fecha: 18/12/2026. v0.2.
+# Pulso Flight — v0.3
+18/12/2026 — proyecto original de simulación de vuelo en navegador.
 
-## Cambios y feedback real
-Usuario confirmó que ambos teléfonos se conectaban y que el cabeceo respondía bien en v0.1, pero el alabeo estaba invertido. También reportó selección de texto, acelerador poco realista y gráficos demasiado básicos.
-- Se conserva el signo de cabeceo y se invierte SOLO el alabeo del sensor. También hay inversión individual, zona muerta y sensibilidad configurables.
-- Mando izquierdo: palanca vertical táctil con retención, topes y zona AB; alternativa por movimiento (mantener botón, inclinar, soltar para fijar), indicadores de tren y aerofreno confirmados por el host; timón y freno por pulsación sostenida.
-- Bloqueo de selección, callout de iOS y menú contextual en los mandos. Wake Lock cuando está disponible; audio de clic y vibración solo donde el navegador lo permite.
-- Cabina original modelada en 3D, instrumentos de textura dinámica, HUD, relieve montañoso procedural, agua, cielo con nubes procedurales, pista detallada, árboles instanciados y luces. No son imágenes fijas ni datos geográficos reales. Sonido sintetizado en capas, no grabaciones reales.
-- Física de jet ficticio: sustentación, resistencia, gravedad, velocidad, ángulo de ataque, contacto con pista, alabeo por tasa, respuesta de motor y consumo de combustible simplificados. No pretende reproducir un F-16 ni sirve para instrucción real.
-- Archivos separados: index.html/style.css, physics.js, controls.js, scene.js, main.js, tests/. Librerías locales copiadas de Pulso Arcade (sin modificar ese repo); PeerJS continúa como señalización gratuita externa. No requiere comprar módulos ni software.
+## Objetivo
+Una experiencia inmersiva original para HP Victus RTX 4050 conectada por HDMI al TV, con ambos celulares como mandos. Sin compras ni instalaciones obligatorias; no copiar assets, cabinas o juegos existentes. El feedback fue que v0.2 se sentía demasiado arcade, parecía lento, no permitía maniobras completas, retractaba tren en tierra, se perdía la pista y había que estrellarse para volver.
 
-## Pruebas
-Ejecutar desde raíz:
-- node tests/smoke.cjs (9 comprobaciones de despegue, reposo, giro, aterrizaje, impacto, frenado y ejes/sensores).
-- node tests/scene-smoke.cjs (ensamblado real de geometrías de Three.js con renderizador simulado, llamadas de actualización de instrumentos y cámara).
-- node --check en los cuatro módulos.
-Se pasaron las pruebas anteriores. El entorno no tiene un binario Chromium operativo, por lo que no se ha validado el render WebGL ni el rendimiento real. Tampoco se midieron RTT de teléfonos, audio real, ni el nuevo movimiento de acelerador; el usuario debe probarlos. Los signos se verificaron frente a la matemática v0.1 y al feedback físico, no en un iPhone en este entorno.
+## Cambios de v0.3
+- Nueva física de jet ficticio: estado de velocidad en tres dimensiones, orientación por cuaternión, fuerzas aerodinámicas y gravedad, resistencia, empuje con poscombustión y respuesta de momento/inercia. Integración a 120 Hz, sin topes Euler. Controles de tasa y asistencia de ángulo de ataque simplificadas, no un modelo validado de F-16. Límites de fuerza por jugabilidad. Velocidad indicada, real y Mach.
+- Alabeo continuo, inversión, loop y giros sostenidos. Se conserva calibración de sensores de v0.2 y posibilidad de invertir ejes.
+- Bloqueo de retracción del tren en tierra; transición de 1.8 segundos; despegue, contacto y frenado con condiciones de velocidad, posición, actitud y tren. Impactos terminan vuelo con aviso.
+- Navegación: mapa dinámico orientado al norte, pista y trayectoria de aproximación, posición del avión, rumbo y distancia a base, altura sobre terreno, TAS km/h y Mach. HUD con indicaciones a base y vector de trayectoria.
+- Selección de escenario: despegue, vuelo libre, rasante, acrobacia, aproximación con tren abajo y descenso. Reiniciar y regresar directamente a aproximación por mando izquierdo; R repite último escenario.
+- Nueva escena de 64 x 64 km de terreno procedural por tiles con LOD, texturas, campos, sierras, lago, caminos, pueblo y vegetación densa cerca de pista. Se añade avión exterior original, tren móvil y efecto de poscombustión, cámara de persecución. Mirada libre por mouse, teclado y botones del mando derecho. No son datos reales de Córdoba ni assets fotorrealistas.
+- Sonido sintetizado en capas de v0.2; no grabaciones definitivas. Sigue PeerJS por señalización externa, no servicio LAN autónomo. No webcam/head tracking automático todavía. Sin compras ni instalaciones.
+
+## Pruebas reproducibles
+- `node tests/smoke.cjs`: 17 checks, reposo, despegue (346 m al cabo de 22 s con input de prueba), giro, limitaciones de tren, transición, aterrizaje, contacto sin tren, frenado, roll completo a ambos lados, loop completo, ruta de retorno, aproximación, vuelo 60 s (TAS 1279 km/h simulado), sensores.
+- `node tests/scene-smoke.cjs`: geometría real de Three.js, texturas y cámara renderizadas mediante mock; posición y cuaternión (incluida inversión) y cámara exterior. No valida WebGL, FPS ni calidad visual real.
+- `node --check` en módulos JS.
+- Aún no validado el aspecto final ni funcionamiento de v0.3 en RTX 4050/iPhone reales; se requieren pruebas físicas. No certificación, no simulador de instrucción.
 
 ## Uso
-GitHub Pages de Juegogpt, desde main. Abrir https://gutierrezfranco.github.io/Juegogpt/?v=02 y escanear ambos QR NUEVOS; cerrar versiones previas en los celulares. Conectar y calibrar. En acelerador por movimiento, dar permiso adicional y mantener el botón de ajuste mientras se inclina.
-Teclado alternativo: W/S potencia; ↓/↑ subir/bajar nariz, ←/→ alabeo, Q/E timón, G tren, B aerofreno, espacio freno, R reiniciar, Esc pausa. F11 o botón pantalla completa.
-No se confirma publicación hasta que Pages termine el despliegue.
-
-## Próximas etapas
-1. Prueba de usuario v0.2, ajustar sensibilidad/marcha y aspecto en su RTX 4050. Revisar FPS y latencia.
-2. Head tracking por webcam y mirada libre; calibración de amplificación y suavizado.
-3. Mejorar gráficos: texturas, terreno realista estilo Sierras, nubes y materiales, detalles de cabina, sonido muestreado.
-4. Sesión LAN robusta sin señalización pública, modelos de vuelo y escenarios originales más completos.
+https://gutierrezfranco.github.io/Juegogpt/?v=03 — esperar despliegue GitHub Pages. Reabrir en Chrome y escanear los QR nuevos.
+W/S potencia; ↓/↑ cabeceo; ←/→ alabeo; Q/E timón; G tren; B aerofreno; espacio freno; R reinicia; C cámara; J/L/I/K mirada; 0 centrar; Esc pausa; F11 pantalla completa.
+En celular derecho, calibrar en posición cómoda; en izquierdo, subir potencia y confirmar tren. Para practicar aterrizaje elegir aproximación desde menú o control izquierdo. 

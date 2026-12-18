@@ -23,18 +23,18 @@ function qr(el,url){
 function roomId(){const a=new Uint8Array(6);crypto.getRandomValues(a);return Array.from(a,n=>n.toString(16).padStart(2,'0')).join('');}
 function hostLink(onAction){
   const room=roomId(),slots={},pings={},rtt={},base=new URL(location.href);base.search='';base.hash='';
-  let peer,active=true;
-  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','02');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
+  let peer,active=true,desiredPower=0;
+  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','03');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
   function init(){
     try{peer=new Peer('pulso-flight-'+room);peer.on('open',()=>{$('network').textContent='Sala lista · escaneá los QR';});peer.on('disconnected',()=>{$('network').textContent='Reconectando señalización…';setTimeout(()=>{try{if(peer.disconnected&&!peer.destroyed)peer.reconnect()}catch{}},800);});
       peer.on('error',e=>{$('network').textContent='Red: '+e.type+' · teclado disponible';});
       peer.on('connection',conn=>{
         const role=conn.metadata?.role;if(!['stick','throttle'].includes(role)){conn.close();return;}
-        conn.on('open',()=>{const old=slots[role];if(old&&old.conn!==conn)old.conn.close();slots[role]={conn,last:0,armed:false};active=true;});
+        conn.on('open',()=>{const old=slots[role];if(old&&old.conn!==conn)old.conn.close();slots[role]={conn,last:0,armed:false};active=true;if(role==='throttle')try{conn.send({t:'preset',power:desiredPower})}catch{};});
         conn.on('data',d=>{const s=slots[role];if(!s||s.conn!==conn||!d||typeof d!=='object')return;
           if(role==='stick'&&d.t==='axis'&&Number.isFinite(d.pitch)&&Number.isFinite(d.roll)){Object.assign(s,{last:performance.now(),armed:true,pitch:clamp(d.pitch,-1,1),roll:clamp(d.roll,-1,1)});}
-          if(role==='throttle'&&d.t==='power'&&Number.isFinite(d.power)){Object.assign(s,{last:performance.now(),armed:true,power:clamp(d.power,0,1),rudder:clamp(Number(d.rudder)||0,-1,1),wheel:!!d.wheel});}
-          if(d.t==='key'&&role==='throttle'&&['gear','brake','pause'].includes(d.key))onAction(d.key);
+          if(role==='throttle'&&d.t==='power'&&Number.isFinite(d.power)){desiredPower=clamp(d.power,0,1);Object.assign(s,{last:performance.now(),armed:true,power:clamp(d.power,0,1),rudder:clamp(Number(d.rudder)||0,-1,1),wheel:!!d.wheel});}
+          if(d.t==='key'&&((role==='throttle'&&['gear','brake','pause','reset','approach'].includes(d.key))||(role==='stick'&&['view','lookcenter','lookleft','lookright'].includes(d.key))))onAction(d.key);
           if(d.t==='pong'&&pings[role]?.id===d.id)rtt[role]=Math.round(performance.now()-pings[role].time);
         });conn.on('close',()=>{if(slots[role]?.conn===conn)slots[role].last=0;});});
     }catch(e){$('network').textContent='Sin red de mandos · teclado disponible';}
@@ -42,7 +42,7 @@ function hostLink(onAction){
   init();
   function valid(role,now=performance.now()){const s=slots[role];return !!(active&&s?.armed&&s.conn.open&&s.last&&now-s.last<650);}
   setInterval(()=>{for(const role of ['stick','throttle']){const s=slots[role],el=$('status-'+role),ok=valid(role);el.textContent=ok?'OK · '+(rtt[role]??'—')+' ms RTT':s?.conn.open?'Esperando sensor':'Sin mando';el.classList.toggle('ok',ok);if(s?.conn.open){pings[role]={id:Math.random(),time:performance.now()};try{s.conn.send({t:'ping',id:pings[role].id})}catch{}}}},650);
-  return {slots,valid,lost:()=>active&&['stick','throttle'].some(k=>slots[k]?.armed&&!valid(k)),release(){active=false;for(const k of Object.keys(slots)){slots[k].conn.close();delete slots[k]}},feedback(s,paused){const conn=slots.throttle?.conn;if(conn?.open)try{conn.send({t:'state',gear:s.gear,brake:s.brake,power:s.throttle,paused})}catch{}}};
+  return {slots,valid,lost:()=>active&&['stick','throttle'].some(k=>slots[k]?.armed&&!valid(k)),release(){active=false;for(const k of Object.keys(slots)){slots[k].conn.close();delete slots[k]}},preset(power){desiredPower=power;const s=slots.throttle;if(s?.conn.open){s.power=power;try{s.conn.send({t:'preset',power})}catch{}}},feedback(s,paused){const conn=slots.throttle?.conn;if(conn?.open)try{conn.send({t:'state',gear:s.gear,gearTarget:s.gearTarget,gearPos:s.gearPos,gearNotice:s.gearNoticeTime>0?s.gearNotice:'',brake:s.brake,power:s.throttle,paused})}catch{}}};
 }
 function phone(role,code){
   $('host').classList.add('hide');$('phone').classList.remove('hide');$('role-title').textContent=role==='stick'?'Joystick':'Acelerador';$('role-caption').textContent=role==='stick'?'MANO DERECHA':'MANO IZQUIERDA';$(role+'-panel').classList.remove('hide');
@@ -52,7 +52,7 @@ function phone(role,code){
   const status=(t,ok=false)=>{$('pstate').textContent=t;$('pstate').classList.toggle('ok',ok);};
   const send=d=>{if(conn?.open)try{conn.send(d)}catch{}};
   function localFeedback(){try{if(navigator.vibrate)navigator.vibrate(14);if(audio&&audio.state==='running'){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.frequency.setValueAtTime(850,t);o.frequency.exponentialRampToValueAtTime(350,t+.035);g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.001,t+.045);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.05);}}catch{}}
-  function setPower(v,feedback=true){power=clamp(v,0,1);const pct=Math.round(power*100),zone=pct>=98?'MAX AB':pct>=82?'AB':pct>=78?'MIL':pct<=2?'IDLE':'MIL';$('powerlabel').innerHTML=pct+'<span>%</span>';$('powerzone').textContent=zone;$('lever-handle').style.bottom=pct+'%';$('track-fill').style.height=pct+'%';$('lever').setAttribute('aria-valuenow',pct);if(feedback&&zone!==lastZone)localFeedback();lastZone=zone;}
+  function setPower(v,feedback=true){power=clamp(v,0,1);const pct=Math.round(power*100),zone=pct>=98?'MAX AB':pct>=82?'AB':pct>=78?'MIL':pct<=2?'IDLE':'POWER';$('powerlabel').innerHTML=pct+'<span>%</span>';$('powerzone').textContent=zone;$('lever-handle').style.bottom=pct+'%';$('track-fill').style.height=pct+'%';$('lever').setAttribute('aria-valuenow',pct);if(feedback&&zone!==lastZone)localFeedback();lastZone=zone;}
   function orient(e){const a=angles(e);if(!a)return;latest=a;lastEvent=performance.now();rateCount++;
     if(lastEvent-rateStart>=1000){$('hz').textContent=Math.round(rateCount*1000/(lastEvent-rateStart))+' Hz';rateCount=0;rateStart=lastEvent;}
     if(role==='stick'){
@@ -65,7 +65,7 @@ function phone(role,code){
   async function keepAwake(){try{if(navigator.wakeLock&&document.visibilityState==='visible')wake=await navigator.wakeLock.request('screen')}catch{}}
   function dial(){if(!peer||peer.destroyed)return;clearTimeout(retryTimer);if(conn?.open)return;status('Buscando cabina…');const me=peer.connect('pulso-flight-'+code,{serialization:'json',metadata:{role}});conn=me;let opened=false;
     const retry=()=>{if(conn!==me)return;connected=false;status('Reconectando…');clearTimeout(retryTimer);retryTimer=setTimeout(()=>{if(conn===me&&!me.open){try{me.close()}catch{}dial()}},1400);};
-    me.on('open',()=>{if(conn!==me)return;opened=true;connected=true;status('Conectado',true);send({t:'hello'});});me.on('data',d=>{if(d.t==='ping')send({t:'pong',id:d.id});if(d.t==='state'&&role==='throttle'){$('gear-state').textContent=d.gear?'ABAJO':'ARRIBA';$('brake-state').textContent=d.brake?'EXTENDIDO':'GUARDADO';$('gear-control').classList.toggle('on',d.gear);$('brake-control').classList.toggle('on',d.brake);}});
+    me.on('open',()=>{if(conn!==me)return;opened=true;connected=true;status('Conectado',true);send({t:'hello'});});me.on('data',d=>{if(d.t==='ping')send({t:'pong',id:d.id});if(d.t==='preset'&&role==='throttle'){clutch=false;setPower(d.power,false);}if(d.t==='state'&&role==='throttle'){$('gear-state').textContent=d.gearNotice?.includes('BLOQUEADO')?'BLOQUEADO':d.gear?'ABAJO':d.gearPos>0&&d.gearPos<1?(d.gearTarget?'EXTENDIENDO':'RETRAYENDO'):'ARRIBA';$('brake-state').textContent=d.brake?'EXTENDIDO':'GUARDADO';$('gear-control').classList.toggle('on',d.gear);$('brake-control').classList.toggle('on',d.brake);}});
     me.on('close',retry);me.on('error',retry);retryTimer=setTimeout(()=>{if(!opened&&conn===me){try{me.close()}catch{}retry()}},6500);
   }
   $('connect').onclick=async()=>{try{audio=audio||new AudioContext();audio.resume()}catch{}if(role==='stick'&&!await sensors())return;keepAwake();clearTimeout(retryTimer);if(peer){try{peer.destroy()}catch{}}conn=null;status('Conectando…');peer=new Peer();peer.on('open',dial);peer.on('error',e=>{status('Red: '+e.type);if(e.type==='peer-unavailable') {clearTimeout(retryTimer);retryTimer=setTimeout(dial,1600)}});peer.on('disconnected',()=>{try{peer.reconnect()}catch{}});};

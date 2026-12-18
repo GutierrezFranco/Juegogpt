@@ -15,20 +15,25 @@ function engineSound(){
 }
 function host(){
   const sim=FlightScene.create($('world')),audio=engineSound();
-  let s=P.initial(),paused=true,started=false,keys={},power=0,acc=0,last=performance.now(),frame=0,fpst=last,feedbackLast=0;
+  let s=P.initial(),paused=true,started=false,keys={},power=0,acc=0,last=performance.now(),frame=0,fpst=last,feedbackLast=0,lastMode='runway',navLast=0;
   const menu=$('menu');
   function setPaused(p,reason=''){paused=p;menu.classList.toggle('hide',!p);$('resume').classList.toggle('hide',!started);keys={};$('msg').textContent=reason;if(!p)audio.start();}
-  function action(k){if(k==='gear')s.gear=!s.gear;if(k==='brake')s.brake=!s.brake;if(k==='pause')setPaused(!paused);}
+  function action(k){
+    if(k==='gear')P.requestGear(s);if(k==='brake')s.brake=!s.brake;if(k==='pause')setPaused(!paused);
+    if(k==='reset')reset(lastMode);if(k==='approach')reset('approach');if(k==='view')sim.toggleView();if(k==='lookcenter')sim.centerView();if(k==='lookleft')sim.lookBy(.68,0);if(k==='lookright')sim.lookBy(-.68,0);
+  }
   const link=FlightControls.hostLink(action);
-  function reset(air=false){s=P.initial(air);power=air?.62:0;acc=0;started=true;setPaused(false);}
-  $('toggle').onclick=()=>setPaused(!paused);$('start').onclick=()=>reset();$('air').onclick=()=>reset(true);$('resume').onclick=()=>setPaused(false);
+  function reset(mode='runway'){if(mode===false)mode='runway';if(mode===true)mode='air';lastMode=mode;s=P.initial(mode);s.assist=$('assist').checked;power=s.throttle;link.preset(power);acc=0;started=true;sim.centerView();setPaused(false);}
+  $('toggle').onclick=()=>setPaused(!paused);$('start').onclick=()=>reset('runway');$('air').onclick=()=>reset('air');$('low').onclick=()=>reset('low');$('acro').onclick=()=>reset('acro');$('approach').onclick=()=>reset('approach');$('resume').onclick=()=>setPaused(false);$('view').onclick=()=>action('view');
+  $('shownav').onchange=()=>$('navpanel').classList.toggle('hide',!$('shownav').checked);
+  let drag=null;const viewport=$('world');viewport.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];viewport.setPointerCapture(e.pointerId);});viewport.addEventListener('pointermove',e=>{if(!drag)return;sim.lookBy((e.clientX-drag[0])*.005,(e.clientY-drag[1])*.005);drag=[e.clientX,e.clientY];});for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,()=>drag=null);
   $('keyboard').onclick=()=>{link.release();$('network').textContent='Modo teclado · podés reconectar con los QR';};
   $('fullscreen').onclick=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else document.documentElement.webkitRequestFullscreen?.();}catch{}};
   $('quality').onchange=()=>sim.quality(+$('quality').value);
-  window.addEventListener('keydown',e=>{if(e.target?.matches('select,input,button')&&e.key!=='Escape')return;const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys[k]=true;if(e.repeat)return;if(k==='escape')setPaused(!paused);if(k==='g')action('gear');if(k==='b')action('brake');if(k==='r')reset();});
+  window.addEventListener('keydown',e=>{if(e.target?.matches('select,input,button')&&e.key!=='Escape')return;const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys[k]=true;if(e.repeat)return;if(k==='escape')setPaused(!paused);if(k==='g')action('gear');if(k==='b')action('brake');if(k==='r')reset(lastMode);if(k==='c')action('view');if(k==='0')action('lookcenter');});
   window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>keys={});
   // Remove focus on flight start so keyboard controls work immediately after clicking a button.
-  for(const id of ['start','air','resume','toggle'])$(id).addEventListener('click',()=>$(id).blur());
+  for(const id of ['start','air','low','acro','approach','resume','toggle','view'])$(id).addEventListener('click',()=>$(id).blur());
   function loop(now){
     requestAnimationFrame(loop);
     const dt=Math.min(.10,Math.max(0,(now-last)/1000));last=now;
@@ -38,10 +43,12 @@ function host(){
         power=P.clamp(power+((keys.w?1:0)-(keys.s?1:0))*dt*.42,0,1);
         const stick=link.valid('stick',now)?link.slots.stick:null,gas=link.valid('throttle',now)?link.slots.throttle:null;if(gas)power=gas.power;
         const ctl={power,pitch:stick?stick.pitch:(keys.arrowdown?1:0)-(keys.arrowup?1:0),roll:stick?stick.roll:(keys.arrowright?1:0)-(keys.arrowleft?1:0),rudder:gas?gas.rudder:(keys.e?1:0)-(keys.q?1:0),wheel:gas?gas.wheel:!!keys[' ']};
-        acc+=dt;while(acc>=1/120){P.step(s,ctl,1/120);acc-=1/120;}
-        $('msg').textContent=s.crash?'Vuelo terminado · R para reiniciar':s.ground&&s.v>55?'Levantá suavemente la nariz':s.stall?'PÉRDIDA DE SUSTENTACIÓN':'';
+        s.assist=$('assist').checked;acc+=dt;while(acc>=1/120){P.step(s,ctl,1/120);acc-=1/120;}
+        $('msg').textContent=s.crash?('VUELO TERMINADO · '+s.crashReason+' · R o Reiniciar en el mando'):s.gearNoticeTime>0?s.gearNotice:s.ground&&s.v>55?'Levantá suavemente la nariz':s.stall?'PÉRDIDA DE SUSTENTACIÓN':s.overspeed?'VELOCIDAD ALTA':'';
       }
     }
+    sim.lookBy(((keys.j?1:0)-(keys.l?1:0))*dt*1.5,((keys.i?1:0)-(keys.k?1:0))*dt*1.2);
+    if(now-navLast>120){const n=FlightNav.info(s);FlightNav.draw($('navmap').getContext('2d'),s);$('navdist').textContent=n.distance.toFixed(1)+' km';$('navbearing').textContent=n.bearingText+' '+n.turnText;$('navagl').textContent='AGL '+Math.round(s.agl)+' m';$('navspeed').textContent='TAS '+Math.round(s.v*3.6)+' km/h';$('navmach').textContent='M '+s.mach.toFixed(2);navLast=now;}
     sim.render(s,now,$('shake').checked&&!paused);audio.update(s,paused||s.crash);
     if(now-feedbackLast>250){link.feedback(s,paused);feedbackLast=now;}
     frame++;if(now-fpst>=1000){$('fps').textContent=Math.round(frame*1000/(now-fpst))+' FPS';frame=0;fpst=now;}

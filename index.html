@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d171a"><title>Pulso Flight · 0.2</title><link rel="stylesheet" href="style.css?v=02">
-<script defer src="lib/three.min.js"></script><script defer src="lib/peerjs.min.js"></script><script defer src="lib/qrcode.js"></script><script defer src="physics.js?v=02"></script><script defer src="controls.js?v=02"></script><script defer src="scene.js?v=02"></script><script defer src="main.js?v=02"></script></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0d171a"><title>Pulso Flight · 0.3</title><link rel="stylesheet" href="style.css?v=03">
+<script defer src="lib/three.min.js"></script><script defer src="lib/peerjs.min.js"></script><script defer src="lib/qrcode.js"></script><script defer src="physics.js?v=03"></script><script defer src="controls.js?v=03"></script><script defer src="world.js?v=03"></script><script defer src="aircraft.js?v=03"></script><script defer src="navigation.js?v=03"></script><script defer src="scene.js?v=03"></script><script defer src="main.js?v=03"></script></head>
 <body>
 <main id="host">
   <div id="world"></div>
-  <div id="bar"><div class="brand">PULSO<span>FLIGHT</span><small>0.2</small></div><div class="bar-right"><span id="fps">— FPS</span><button id="fullscreen" aria-label="Pantalla completa">⛶</button><button id="toggle">Pausa / Mandos</button></div></div>
+  <div id="bar"><div class="brand">PULSO<span>FLIGHT</span><small>0.3</small></div><div class="bar-right"><span id="fps">— FPS</span><button id="view" aria-label="Cambiar cámara">Cámara</button><button id="fullscreen" aria-label="Pantalla completa">⛶</button><button id="toggle">Pausa / Mandos</button></div></div>
   <div id="msg" role="status"></div>
+  <aside id="navpanel"><div class="navtitle"><strong>BASE PULSO</strong><span id="navdist">— km</span></div><canvas id="navmap" width="260" height="230"></canvas><div class="navdata"><span id="navbearing">RUMBO —</span><span id="navagl">AGL —</span></div><div class="navdata"><span id="navspeed">TAS —</span><span id="navmach">M —</span></div></aside>
+  <div id="flight-tip" class="hide"></div>
   <section id="menu">
     <div class="eyebrow">VUELO LIBRE</div><h1>Prepará la cabina.</h1><p>Conectá los mandos con los QR. También podés volar con el teclado.</p>
     <div id="network">Iniciando conexión…</div>
@@ -13,18 +15,18 @@
       <div class="qr-card"><div class="qr" id="qr-stick"></div><strong>Joystick</strong><small>Mano derecha</small><span id="status-stick">Sin mando</span><a id="url-stick" target="_blank" rel="noopener">Abrir mando</a></div>
       <div class="qr-card"><div class="qr" id="qr-throttle"></div><strong>Acelerador</strong><small>Mano izquierda</small><span id="status-throttle">Sin mando</span><a id="url-throttle" target="_blank" rel="noopener">Abrir mando</a></div>
     </div>
-    <button class="primary wide" id="start">Despegar desde pista</button><button class="wide" id="air">Empezar en el aire</button><button class="wide hide" id="resume">Continuar vuelo</button>
-    <details><summary>Controles y opciones</summary><p>W/S potencia · ↓/↑ subir/bajar nariz · ←/→ alabeo · Q/E timón · G tren · B aerofreno · espacio freno · R reiniciar · Esc pausa.</p><label class="setting">Calidad gráfica <select id="quality"><option value="1">Equilibrada</option><option value="1.5">Alta</option><option value="0.75">Rendimiento</option></select></label><label class="setting">Vibración visual <input type="checkbox" id="shake" checked></label><button class="wide" id="keyboard">Liberar mandos / teclado</button></details>
+    <button class="primary wide" id="start">Despegar desde pista</button><button class="wide" id="air">Vuelo libre</button><div class="scenarios"><button id="low">Vuelo rasante</button><button id="acro">Acrobacia</button><button id="approach">Aproximación a pista</button></div><button class="wide hide" id="resume">Continuar vuelo</button>
+    <details><summary>Controles y opciones</summary><p>W/S potencia · ↓/↑ subir/bajar nariz · ←/→ alabeo · Q/E timón · G tren · B aerofreno · espacio freno · R reiniciar · C cámara exterior · J/L mirar a los lados · I/K arriba y abajo · 0 centrar · Esc pausa. Arrastrá el mouse sobre la cabina para mirar.</p><label class="setting">Calidad gráfica <select id="quality"><option value="1">Equilibrada</option><option value="1.5">Alta</option><option value="0.75">Rendimiento</option></select></label><label class="setting">Asistencia aerodinámica <input type="checkbox" id="assist" checked></label><label class="setting">Mapa de navegación <input type="checkbox" id="shownav" checked></label><label class="setting">Vibración visual <input type="checkbox" id="shake" checked></label><button class="wide" id="keyboard">Liberar mandos / teclado</button></details>
   </section>
 </main>
 <main id="phone" class="hide">
-  <header class="phone-header"><div class="brand">PULSO<span>FLIGHT</span><small>0.2</small></div><span id="pstate" class="connection" role="status">Sin conexión</span></header>
+  <header class="phone-header"><div class="brand">PULSO<span>FLIGHT</span><small>0.3</small></div><span id="pstate" class="connection" role="status">Sin conexión</span></header>
   <div class="phone-title"><div class="eyebrow" id="role-caption"></div><h1 id="role-title"></h1></div>
   <button id="connect" class="primary wide">Conectar mando</button>
   <section id="stick-panel" class="hide">
     <div id="stick" aria-label="Posición del joystick"><div class="axis horizontal"></div><div class="axis vertical"></div><span class="axis-label top">BAJAR</span><span class="axis-label bottom">SUBIR</span><span class="axis-label left">L</span><span class="axis-label right">R</span><div id="dot"></div></div>
     <div class="readouts"><div><small>ALABEO</small><strong id="rollread">0%</strong></div><div><small>CABECEO</small><strong id="pitchread">0%</strong></div><div><small>SENSOR</small><strong id="hz">— Hz</strong></div></div>
-    <button class="primary wide" id="center">Centrar joystick</button><p class="instruction">Sostené el teléfono en vertical y apoyá el antebrazo. Centrá en tu posición cómoda.</p>
+    <button class="primary wide" id="center">Centrar joystick</button><div class="rudder"><button data-key="view">Cambiar cámara</button><button data-key="lookcenter">Centrar vista</button></div><div class="rudder"><button data-key="lookleft">◀ Mirar izquierda</button><button data-key="lookright">Mirar derecha ▶</button></div><p class="instruction">Sostené el teléfono en vertical y apoyá el antebrazo. Centrá en tu posición cómoda.</p>
     <details><summary>Ajustar sensibilidad</summary><label class="setting">Recorrido <select id="sensitivity"><option value="25">25° · rápido</option><option value="35" selected>35° · normal</option><option value="50">50° · suave</option></select></label><label class="setting">Invertir alabeo <input type="checkbox" id="invert-roll"></label><label class="setting">Invertir cabeceo <input type="checkbox" id="invert-pitch"></label><label class="setting">Zona muerta <select id="deadzone"><option value="1">1°</option><option value="2" selected>2°</option><option value="4">4°</option></select></label></details>
   </section>
   <section id="throttle-panel" class="hide">
@@ -39,7 +41,7 @@
       <div class="systems"><button data-key="gear" class="system-button" id="gear-control"><i></i><b>TREN</b><small id="gear-state">—</small></button><button data-key="brake" class="system-button" id="brake-control"><i></i><b>AEROFRENO</b><small id="brake-state">—</small></button><button data-hold="wheel" class="system-button"><i></i><b>FRENO</b><small>Mantener</small></button><button data-key="pause" class="system-button"><b>Ⅱ</b><small>Pausa</small></button></div>
     </div>
     <button id="clutch" class="primary wide hide">Mantener e inclinar · soltar para fijar</button>
-    <div class="rudder"><button data-hold="left">◀ TIMÓN</button><button data-hold="right">TIMÓN ▶</button></div><p id="throttle-help" class="instruction">Deslizá la palanca. Conserva la potencia cuando soltás el dedo.</p>
+    <div class="rudder"><button data-hold="left">◀ TIMÓN</button><button data-hold="right">TIMÓN ▶</button></div><div class="rudder"><button data-key="reset">Reiniciar vuelo</button><button data-key="approach">Volver a aproximación</button></div><p id="throttle-help" class="instruction">Deslizá la palanca. Conserva la potencia cuando soltás el dedo.</p>
   </section>
 </main>
 <div id="fatal" class="hide" role="alert"></div>
