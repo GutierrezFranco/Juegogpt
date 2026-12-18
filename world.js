@@ -47,6 +47,8 @@ function terrainMaterial(){
       vec3 meadow=lin(texture2D(grass,p/115.0).rgb);
       vec3 detail=lin(texture2D(grass,r/21.0).rgb);
       meadow=mix(meadow,detail,.40*(1.0-smoothstep(650.0,3200.0,dist)));
+      // World-locked near-field detail supplies optical flow along the runway and low flight.
+      if(dist<900.0){vec3 closeGrass=lin(texture2D(grass,r/3.2).rgb);meadow=mix(meadow,closeGrass,.48*(1.0-smoothstep(80.0,900.0,dist)));}
       vec3 forest=lin(texture2D(wood,r/340.0).rgb);
       vec3 stone=lin(texture2D(rock,p/230.0).rgb);vec3 cliff=lin(texture2D(rock,(abs(n.x)>abs(n.z)?wPos.zy:wPos.xy)/190.0).rgb);stone=mix(stone,cliff,smoothstep(.13,.48,slope)*.83);
       vec3 fieldA=lin(texture2D(farm,p/780.0).rgb);vec3 fieldB=lin(texture2D(farm,r/1150.0+vec2(.37,.17)).rgb);vec3 field=mix(fieldA,fieldB,smoothstep(.35,.65,noise2(p/1800.0)));
@@ -113,12 +115,32 @@ function create(scene){
   // Extra dense vegetation along the valley route and lower slopes, where low flight needs parallax.
   for(let i=0;i<11000;i++){const x=(rand()-.5)*9500,z=1900-rand()*14900,h=P.terrain(x,z);if(Math.abs(x)<570||h<12||h>1150||rough(x*.0023,z*.0023)<.50)continue;placements.push([x,z]);}
   for(let i=0;i<14000;i++){const x=(rand()-.5)*26000,z=(rand()-.5)*32000,h=P.terrain(x,z);if(Math.abs(x)<450||h<9||h>1450||rough(x*.001,z*.001)<.53)continue;placements.push([x,z]);}
-  const crowns=new THREE.InstancedMesh(crownGeo,treeMat,placements.length*2),trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,placements.length),c=new THREE.Color();
-  for(let i=0;i<placements.length;i++){
-    const [x,z]=placements[i],h=P.terrain(x,z),scale=.58+rand()*1.35;dummy.rotation.set(0,rand()*6.28,0);dummy.position.set(x,h+1.5*scale,z);dummy.scale.setScalar(scale);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
-    for(let j=0;j<2;j++){dummy.position.set(x+(j?.7:-.6)*scale,h+(j?6.0:4.6)*scale,z+(j?-.5:.5)*scale);dummy.scale.set((j?2.1:2.75)*scale,(j?2.5:2.9)*scale,(j?2:2.5)*scale);dummy.updateMatrix();crowns.setMatrixAt(i*2+j,dummy.matrix);c.setHSL(.20+rand()*.10,.31+rand()*.22,.19+rand()*.13);crowns.setColorAt(i*2+j,c);}
+  // Spatial cells with a cheap distant LOD. r128 InstancedMesh does not frustum-cull instances.
+  // Separate the batches rather than submitting every tree in the 64 km world every frame.
+  const treeCells=[],byCell=new Map(),cellSize=1400,farGeo=new THREE.IcosahedronGeometry(1,0);
+  for(const [x,z] of placements){const key=Math.floor(x/cellSize)+','+Math.floor(z/cellSize);let list=byCell.get(key);if(!list){list=[];byCell.set(key,list);}const h=P.terrain(x,z),scale=.58+rand()*1.35,rot=rand()*6.28;
+    const color=new THREE.Color().setHSL(.20+rand()*.10,.34+rand()*.22,.23+rand()*.12).convertSRGBToLinear();list.push({x,z,h,scale,rot,color});}
+  for(const list of byCell.values()){
+    const crowns=new THREE.InstancedMesh(crownGeo,treeMat,list.length*2),trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,list.length),far=new THREE.InstancedMesh(farGeo,treeMat,list.length);
+    const bounds=new THREE.Box3();
+    for(let i=0;i<list.length;i++){
+      const {x,z,h,scale,rot,color}=list[i];bounds.expandByPoint(new THREE.Vector3(x-6*scale,h,z-6*scale));bounds.expandByPoint(new THREE.Vector3(x+6*scale,h+10*scale,z+6*scale));
+      dummy.rotation.set(0,rot,0);dummy.position.set(x,h+1.5*scale,z);dummy.scale.setScalar(scale);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+      for(let j=0;j<2;j++){dummy.position.set(x+(j?.7:-.6)*scale,h+(j?6.0:4.6)*scale,z+(j?-.5:.5)*scale);dummy.scale.set((j?2.1:2.75)*scale,(j?2.5:2.9)*scale,(j?2:2.5)*scale);dummy.updateMatrix();crowns.setMatrixAt(i*2+j,dummy.matrix);crowns.setColorAt(i*2+j,color.clone().multiplyScalar(j?1.18:.85));}
+      dummy.position.set(x,h+4.9*scale,z);dummy.scale.set(3.0*scale,4.2*scale,2.9*scale);dummy.updateMatrix();far.setMatrixAt(i,dummy.matrix);far.setColorAt(i,color);
+    }
+    const sphere=bounds.getBoundingSphere(new THREE.Sphere());scene.add(crowns,trunks,far);treeCells.push({crowns,trunks,far,sphere,detail:false});
   }
-  scene.add(crowns,trunks);
+  const treeFrustum=new THREE.Frustum(),treeMatrix=new THREE.Matrix4(),treeEye=new THREE.Vector3();
+  function updateTrees(camera){
+    camera.getWorldPosition(treeEye);treeFrustum.setFromProjectionMatrix(treeMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    for(const cell of treeCells){const d=cell.sphere.center.distanceTo(treeEye)-cell.sphere.radius,visible=d<(quality<.9?9000:14500)&&treeFrustum.intersectsSphere(cell.sphere);
+      const limit=quality<.9?950:quality>1?3000:1750;
+      cell.detail=d<limit+(cell.detail?300:0);
+      cell.crowns.visible=cell.trunks.visible=visible&&cell.detail;cell.far.visible=visible&&!cell.detail;
+    }
+  }
+  const c=new THREE.Color();
   // Layered regional roads: verge, actual asphalt, center markings on flat approaches.
   const roadMaterial=new THREE.MeshStandardMaterial({color:0x555b59,roughness:.93,side:THREE.DoubleSide});
   const roadEdge=new THREE.MeshStandardMaterial({color:0x9d977d,roughness:1,side:THREE.DoubleSide});
@@ -136,6 +158,12 @@ function create(scene){
   const south=road([[410,1800],[420,400],[420,-2000],[460,-3750],[850,-5400],[1300,-7700]],9);
   road([[-430,1900],[-410,-1200],[-480,-3750],[-950,-5400],[-1350,-8600]],8);
   road([[480,-3500],[1100,-3550],[1700,-3900],[2200,-4700]],7);
+  // Roadside delineators and airport fence posts provide near/middle-distance scale.
+  const roadside=[];for(let i=0;i<=180;i++){const t=i/180,p=south.getPoint(t),d=south.getTangent(t);for(const side of [-1,1])roadside.push([p.x-d.z*side*7,p.z+d.x*side*7]);}
+  for(let z=670;z>-2820;z-=18)for(const side of [-1,1])roadside.push([side*75,z]);
+  const posts=new THREE.InstancedMesh(new THREE.BoxGeometry(.18,1.05,.18),new THREE.MeshStandardMaterial({color:0xe3dfce,roughness:.86}),roadside.length);
+  const caps=new THREE.InstancedMesh(new THREE.BoxGeometry(.21,.20,.21),new THREE.MeshStandardMaterial({color:0x5d6868,roughness:.82}),roadside.length);
+  roadside.forEach(([x,z],i)=>{dummy.rotation.set(0,0,0);dummy.scale.setScalar(1);dummy.position.set(x,P.terrain(x,z)+.52,z);dummy.updateMatrix();posts.setMatrixAt(i,dummy.matrix);dummy.position.y+=.5;dummy.updateMatrix();caps.setMatrixAt(i,dummy.matrix);});scene.add(posts,caps);
   // Neighborhoods and rural villages with different roof heights and ground placement.
   const houses=[];
   for(const [cx,cz,rows,cols] of [[850,-3550,10,12],[1650,-4200,8,9],[-750,-2700,8,6],[900,1250,7,8],[3500,-9500,5,8]]){
@@ -163,7 +191,7 @@ function create(scene){
   // Make the airport tiles fine before flight begins.
   for(const t of tiles.filter(t=>Math.hypot(t.x,t.z-470)<4300)){const g=geometry(t,FINE);stitch(g,FINE);t.mesh.geometry=g;t.res=FINE;}
   update({x:0,z:470});
-  return {update:tick,setQuality,setCloudShadow,setCompatibility,checkRenderer};
+  return {update:tick,updateTrees,setQuality,setCloudShadow,setCompatibility,checkRenderer};
 }
 root.FlightWorld={create,sunDir};
 })(window);

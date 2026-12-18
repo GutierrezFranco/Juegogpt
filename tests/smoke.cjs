@@ -26,3 +26,10 @@ check('filter gives same response across frame rates',()=>{const a=C.createAxisF
 check('neutral flight settles without repeated pitch oscillations',()=>{const s=P.initial('air');let maxRate=0;for(let i=0;i<120*30;i++){P.step(s,{power:.76,pitch:0,roll:0,rudder:0},1/120);if(i>360)maxRate=Math.max(maxRate,Math.abs(s.omega.x*180/Math.PI));}assert(!s.crash&&maxRate<.3);console.log('  maximum pitch rate after settling:',maxRate.toFixed(3),'deg/s');});
 check('new terrain retains runway level and has significant varied elevations',()=>{for(const x of [-30,0,30])for(const z of [600,0,-1400,-2600])assert.equal(P.terrain(x,z),0);let min=Infinity,max=-Infinity;for(let x=-18000;x<=18000;x+=750)for(let z=-18000;z<=18000;z+=750){let h=P.terrain(x,z);min=Math.min(min,h);max=Math.max(max,h);}assert(max>1500&&min<0);console.log('  height range',min.toFixed(0),max.toFixed(0),'m');});
 check('scenic start points toward reservoir and remains flyable',()=>{const s=P.initial('scenic');assert(s.heading>.5&&s.agl>500);run(s,40,{power:.58});assert(!s.crash&&s.x>3500&&s.z< -4000);});
+{
+  const low=P.initial('low'),high=P.initial('speedhigh');
+  if(Math.abs(low.v*3.6-1000)>1e-6||Math.abs(high.v*3.6-1000)>1e-6||low.agl!==75||high.agl!==4200)throw Error('speed comparison starts wrong');
+  for(let i=0;i<1200;i++){for(const s of [low,high])P.step(s,{power:.76,pitch:0,roll:0,rudder:0,wheel:false},1/120);}
+  if(low.crash||high.crash)throw Error('speed comparison crashed during neutral 10 s');
+  console.log('PASS equal-speed 1000 km/h comparison at 75 m and 4200 m, both fly 10 s at neutral');
+}

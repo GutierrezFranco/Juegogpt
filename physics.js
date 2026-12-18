@@ -40,8 +40,8 @@ function getAttitude(s){
 }
 function initial(mode=false){
   const air=mode!==false&&mode!=='runway',low=mode==='low',acro=mode==='acro';
-  const approach=mode==='approach',scenic=mode==='scenic';
-  const y=scenic?980:approach?170:low?210:acro?4200:air?1600:AIRCRAFT.gearHeight,v=scenic?180:approach?85:low?235:acro?275:air?210:0,z=scenic?650:approach?3400:low?-1700:470;
+  const approach=mode==='approach',scenic=mode==='scenic',speedhigh=mode==='speedhigh';
+  const y=scenic?980:approach?170:low?75:speedhigh?4200:acro?4200:air?1600:AIRCRAFT.gearHeight,v=scenic?180:approach?85:low||speedhigh?1000/3.6:acro?275:air?210:0,z=scenic?650:approach?3400:low||speedhigh?800:470;
   const q=Q(),vel=V(0,0,-v);if(air)q.setFromAxisAngle(R,approach?.04:.025);if(approach)vel.y=-4.3;
   if(scenic){const heading=.68;q.setFromEuler(new THREE.Euler(.015,-heading,0,'YXZ'));vel.set(Math.sin(heading)*v,0,-Math.cos(heading)*v);}
   const s={x:scenic?-700:0,z,y,v,vel,q,omega:V(),accel:V(),pitch:0,bank:0,heading:0,gamma:0,vs:0,ground:!air,

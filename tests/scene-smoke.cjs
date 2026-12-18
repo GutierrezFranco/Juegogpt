@@ -30,3 +30,11 @@ assert(sim.getTerrainState().automatic&&sim.getTerrainState().compatible);
 assert(groundShader.material.isMeshStandardMaterial);
 assert(groundShader.geometry.getAttribute('color'));
 console.log('PASS automatic terrain fallback replaces failed GLSL material with visible standard mesh');
+// Head movement rotates only the view, not the aircraft. Losing face returns to the manually centered view.
+sim.centerView();sim.headLook({valid:true,yaw:.65,pitch:.15});const qBefore=moved.q.clone();
+for(let i=0;i<25;i++)sim.render(moved,1600+i*17,false);
+assert(rendered.at(-1).camera.rotation.y>.6);assert(rendered.at(-1).camera.rotation.x>.12);assert(moved.q.dot(qBefore)>.99999);
+sim.headLook({valid:false});for(let i=0;i<30;i++)sim.render(moved,2100+i*17,false);
+assert(Math.abs(rendered.at(-1).camera.rotation.y)<.02);
+sim.quality('auto');assert(sim.renderScale()<=1);for(let i=0;i<150;i++)sim.adapt(28,3000+i*28,true);assert(sim.renderScale()<1);
+console.log('PASS head view separated from flight pose, smooth lost-face recenter, adaptive resolution');

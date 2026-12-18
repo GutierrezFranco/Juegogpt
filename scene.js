@@ -140,7 +140,7 @@ function createCockpit(airframe){
 function create(container){
   const scene=new THREE.Scene();scene.background=new THREE.Color(0x9db7c6);scene.fog=new THREE.FogExp2(0xa7c1ce,.000041);scene.environment=makeEnvironment();
   const airframe=new THREE.Group();scene.add(airframe);const camera=new THREE.PerspectiveCamera(67,innerWidth/innerHeight,.035,95000);airframe.add(camera);
-  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let renderQuality=1;function pixelRatio(){const budget=renderQuality<.9?1152000:renderQuality>1?3500000:2073600;return Math.min(renderQuality,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight)));}renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth,innerHeight);renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;container.appendChild(renderer.domElement);
+  const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});let renderQuality=1,autoQuality=true,autoRatio=1,autoLast=0,autoSamples=[],autoLevel=1;function pixelRatio(){const q=autoQuality?autoRatio:renderQuality;const budget=q<.9?1152000:q>1?3500000:2073600;return Math.min(q,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight)));}renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth,innerHeight);renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;container.appendChild(renderer.domElement);
   scene.add(new THREE.HemisphereLight(0xc7dafa,0x766b52,.78));
   const light=new THREE.DirectionalLight(0xffecd3,1.82);light.position.copy(root.FlightWorld.sunDir.clone().multiplyScalar(10000));scene.add(light);
   const world=root.FlightWorld.create(scene),weather=root.FlightWeather.create(scene);world.setCloudShadow(weather.getShadow());
@@ -170,27 +170,42 @@ function create(container){
   }
   const signMat=new THREE.MeshStandardMaterial({color:0xe5ba42,roughness:.85}),signText=canvasTexture(256,96,c=>{c.fillStyle='#e4b83e';c.fillRect(0,0,256,96);c.fillStyle='#202521';c.font='bold 65px sans-serif';c.textAlign='center';c.fillText('A  →',128,72);});
   for(let z=500;z>-2200;z-=450){scene.add(meshBox(2.9,.86,.16,signMat,36,.72,z));const face=new THREE.Mesh(new THREE.PlaneGeometry(2.75,.77),new THREE.MeshBasicMaterial({map:signText}));face.position.set(36,.72,z+.085);scene.add(face);}
+  // Repeated real-scale edge lights, fixed to the runway (not screen-space speed streaks).
+  const lightPosts=[],lightDummy=new THREE.Object3D();
+  for(let z=580;z>-2680;z-=58)for(const x of [-31,31])lightPosts.push([x,z]);
+  const baseLights=new THREE.InstancedMesh(new THREE.CylinderGeometry(.15,.24,.42,8),new THREE.MeshStandardMaterial({color:0x6c7473,roughness:.72}),lightPosts.length);
+  const lenses=new THREE.InstancedMesh(new THREE.SphereGeometry(.14,8,5),new THREE.MeshBasicMaterial({color:0xffeac0}),lightPosts.length);
+  lightPosts.forEach(([x,z],i)=>{lightDummy.position.set(x,.24,z);lightDummy.updateMatrix();baseLights.setMatrixAt(i,lightDummy.matrix);lightDummy.position.y=.52;lightDummy.updateMatrix();lenses.setMatrixAt(i,lightDummy.matrix);});scene.add(baseLights,lenses);
   const cockpit=createCockpit(airframe),jet=root.FlightAircraft.create();airframe.add(jet.group);
   let terrainState={compatible:false,automatic:false};
-  let hudLast=0,view='cockpit',lookYaw=0,lookPitch=0,actualYaw=0,actualPitch=0,previous=0;
+  let hudLast=0,view='cockpit',lookYaw=0,lookPitch=0,actualYaw=0,actualPitch=0,previous=0,headYaw=0,headPitch=0;
   function toggleView(){view=view==='cockpit'?'chase':'cockpit';centerView();return view;}
-  function centerView(){lookYaw=lookPitch=0;}
+  function centerView(){lookYaw=lookPitch=0;headYaw=headPitch=0;}
+  function headLook(p){headYaw=p?.valid?p.yaw:0;headPitch=p?.valid?p.pitch:0;}
   function lookBy(yaw,pitch){lookYaw=clamp(lookYaw+yaw,-2.45,2.45);lookPitch=clamp(lookPitch+pitch,-.9,.9);}
   function render(s,now,shake){
     const dt=Math.min(.1,Math.max(0,(now-(previous||now))/1000));previous=now;
     airframe.position.set(s.x,s.y,s.z);airframe.quaternion.copy(s.q);world.update(s);
     cockpit.group.visible=view==='cockpit';jet.group.visible=view==='chase';jet.update(s,now);
-    actualYaw=P.approach(actualYaw,lookYaw,12,dt);actualPitch=P.approach(actualPitch,lookPitch,12,dt);
+    actualYaw=P.approach(actualYaw,clamp(lookYaw+(view==='cockpit'?headYaw:0),-2.45,2.45),12,dt);actualPitch=P.approach(actualPitch,clamp(lookPitch+(view==='cockpit'?headPitch:0),-.9,.9),12,dt);
     // No constant vertical shake in normal flight. Optional low-amplitude stall buffet only.
     const bump=shake&&s.stall?Math.sin(now*.021)*.0014*Math.min(1,s.v/90):0;
     if(view==='chase'){camera.position.set(0,3.4,15.5);camera.rotation.set(-.16+actualPitch,actualYaw,0,'YXZ');}
     else {camera.position.set(0,bump,0);camera.rotation.set(actualPitch+bump,actualYaw,0,'YXZ');}
-    airframe.updateMatrixWorld(true);const atm=weather.update(s,camera);world.setCloudShadow(weather.getShadow(),atm.dx,atm.dz);
+    airframe.updateMatrixWorld(true);camera.updateMatrixWorld(true);world.updateTrees(camera);const atm=weather.update(s,camera);world.setCloudShadow(weather.getShadow(),atm.dx,atm.dz);
     if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);terrainState=world.checkRenderer(renderer);
+  }
+  function adapt(frameMs,now,active){
+    if(!autoQuality||!active||!Number.isFinite(frameMs)||frameMs<=0||frameMs>200){autoSamples=[];autoLast=now;return;}
+    autoSamples.push(frameMs);if(now-autoLast<2300||autoSamples.length<24)return;
+    const sorted=autoSamples.sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length*.5)];autoSamples=[];autoLast=now;
+    const next=clamp(autoRatio+(median>20.5?-.09:median<15.8?.035:0),.65,1);
+    if(Math.abs(next-autoRatio)<.001)return;autoRatio=next;
+    const level=autoRatio<.82?.75:1;if(level!==autoLevel){autoLevel=level;world.setQuality(level);weather.setQuality(level);}resize();
   }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth,innerHeight);}
   window.addEventListener('resize',resize);
-  return {render,toggleView,centerView,lookBy,getView:()=>view,getTerrainState:()=>terrainState,compatibility(on){world.setCompatibility(on);},weather(m){weather.setMode(m);world.setCloudShadow(weather.getShadow());},fov(n){camera.fov=P.clamp(n,52,85);camera.updateProjectionMatrix();},quality(n){renderQuality=n;world.setQuality(n);weather.setQuality(n);resize();},renderer};
+  return {render,toggleView,centerView,lookBy,headLook,adapt,renderScale:()=>pixelRatio(),getView:()=>view,getTerrainState:()=>terrainState,compatibility(on){world.setCompatibility(on);},weather(m){weather.setMode(m);world.setCloudShadow(weather.getShadow());},fov(n){camera.fov=P.clamp(n,12,85);camera.updateProjectionMatrix();},quality(n){autoQuality=n==='auto';autoRatio=1;autoLevel=1;autoSamples=[];renderQuality=autoQuality?1:Number(n);world.setQuality(renderQuality);weather.setQuality(renderQuality);resize();},renderer};
 }
 root.FlightScene={create};
 })(window);

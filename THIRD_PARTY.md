@@ -25,3 +25,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Webcam (optional remote dependency, v0.5)
+- MediaPipe Tasks Vision 0.10.36-rc.20260613 (Google AI Edge, Apache 2.0 SDK): https://github.com/google-ai-edge/mediapipe
+- SDK/WASM CDN: https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.36-rc.20260613/
+- Face Landmarker model: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+- These resources are downloaded by the browser only when enabling head tracking, not bundled or redistributed in this repository. Camera imagery is passed to a worker on-device.
