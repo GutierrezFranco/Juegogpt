@@ -23,3 +23,11 @@ Una experiencia inmersiva original para HP Victus RTX 4050 conectada por HDMI al
 https://gutierrezfranco.github.io/Juegogpt/?v=03 — esperar despliegue GitHub Pages. Reabrir en Chrome y escanear los QR nuevos.
 W/S potencia; ↓/↑ cabeceo; ←/→ alabeo; Q/E timón; G tren; B aerofreno; espacio freno; R reinicia; C cámara; J/L/I/K mirada; 0 centrar; Esc pausa; F11 pantalla completa.
 En celular derecho, calibrar en posición cómoda; en izquierdo, subir potencia y confirmar tren. Para practicar aterrizaje elegir aproximación desde menú o control izquierdo. 
+
+## v0.3.1 — estabilidad y diagnóstico
+- Respuesta al feedback: oscilación vertical y temblor. Eliminada vibración sinusoidal constante (opcional buffet pequeño solo durante pérdida, desactivado por defecto).
+- Filtrado de ejes de celulares en host con histéresis cerca del centro y filtro temporal independiente de FPS, conservando signos y sensibilidad. El teclado no pasa por ese filtro.
+- Interpolación de posición y cuaternión entre pasos físicos de 120 Hz para un render más uniforme. No se cambian los coeficientes del avión ni se fuerza un horizonte fijo.
+- Prueba de estabilidad sin mandos: inicia vuelo libre, potencia fija, entradas neutras, asistencia activada, sin vibración; conserva los mandos conectados y permite salir seleccionando otra situación. Panel opcional con ejes crudos y aplicados, actitud, tasa de cabeceo, velocidad vertical y tiempo de frame.
+- Tests previos más nuevas comprobaciones de ruido, liberación del joystick, independencia de FPS, estabilidad neutral, cámara y ciclo completo de modo diagnóstico (`node tests/host-smoke.cjs`). En la prueba numérica de vuelo libre a mando neutro, tasa máxima de cabeceo después de 3 s: 0.029°/s; no implica que el vuelo o pantalla física real estén validados.
+- Pendiente: confirmar en la Victus y celulares reales, localizar cualquier temblor restante con los valores de diagnóstico y luego comenzar salto gráfico. No se agregaron gráficos ni head tracking en este parche.

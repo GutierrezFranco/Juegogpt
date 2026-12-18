@@ -105,7 +105,8 @@ function create(container){
     airframe.position.set(s.x,s.y,s.z);airframe.quaternion.copy(s.q);dome.position.copy(airframe.position);world.update(s);
     cockpit.group.visible=view==='cockpit';jet.group.visible=view==='chase';jet.update(s,now);
     actualYaw=P.approach(actualYaw,lookYaw,12,dt);actualPitch=P.approach(actualPitch,lookPitch,12,dt);
-    const bump=shake?Math.sin(now*.027)*.0025*Math.min(1,s.v/90)*(s.stall?3:1):0;
+    // No constant vertical shake in normal flight. Optional low-amplitude stall buffet only.
+    const bump=shake&&s.stall?Math.sin(now*.021)*.0014*Math.min(1,s.v/90):0;
     if(view==='chase'){camera.position.set(0,3.4,15.5);camera.rotation.set(-.16+actualPitch,actualYaw,0,'YXZ');}
     else {camera.position.set(0,bump,0);camera.rotation.set(actualPitch+bump,actualYaw,0,'YXZ');}
     if(now-hudLast>55){cockpit.update(s);hudLast=now;}renderer.render(scene,camera);

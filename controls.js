@@ -14,6 +14,19 @@ function axes(a,ref,range=35,dead=2,invertRoll=false,invertPitch=false){
   // Actual user test: pitch correct, roll reversed. Correct only roll.
   return {pitch:-curve(wrap(a[0]-ref[0]))*(invertPitch?-1:1),roll:-curve(wrap(a[1]-ref[1]))*(invertRoll?-1:1)};
 }
+// Host-side time-based conditioning: subject to measured sensor noise, not aircraft inertia.
+function createAxisFilter(){
+  let value=0,centered=true;
+  return {update(raw,dt){
+    raw=clamp(Number.isFinite(raw)?raw:0,-1,1);
+    if(centered){if(Math.abs(raw)>.035)centered=false;}else if(Math.abs(raw)<.018)centered=true;
+    const target=centered?0:Math.sign(raw)*Math.max(0,(Math.abs(raw)-.018)/.982);
+    const tau=centered?.035:.065;
+    value+=(target-value)*(1-Math.exp(-clamp(dt,0,.1)/tau));
+    if(centered&&Math.abs(value)<.001)value=0;
+    return value;
+  },reset(){value=0;centered=true;}};
+}
 function qr(el,url){
   const q=qrcode(0,'M');q.addData(url);q.make();const count=q.getModuleCount(),unit=4,margin=4;
   const cv=document.createElement('canvas');cv.width=cv.height=(count+margin*2)*unit;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.fillStyle='#000';
@@ -24,7 +37,7 @@ function roomId(){const a=new Uint8Array(6);crypto.getRandomValues(a);return Arr
 function hostLink(onAction){
   const room=roomId(),slots={},pings={},rtt={},base=new URL(location.href);base.search='';base.hash='';
   let peer,active=true,desiredPower=0;
-  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','03');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
+  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','031');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
   function init(){
     try{peer=new Peer('pulso-flight-'+room);peer.on('open',()=>{$('network').textContent='Sala lista · escaneá los QR';});peer.on('disconnected',()=>{$('network').textContent='Reconectando señalización…';setTimeout(()=>{try{if(peer.disconnected&&!peer.destroyed)peer.reconnect()}catch{}},800);});
       peer.on('error',e=>{$('network').textContent='Red: '+e.type+' · teclado disponible';});
@@ -82,5 +95,5 @@ function phone(role,code){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake();else{clutch=false;held={left:false,right:false,wheel:false};}});
   setPower(0,false);
 }
-root.FlightControls={qr,hostLink,phone,angles,axes};
+root.FlightControls={qr,hostLink,phone,angles,axes,createAxisFilter};
 })(window);

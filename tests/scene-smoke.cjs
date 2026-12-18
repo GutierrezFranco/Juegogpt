@@ -9,3 +9,5 @@ const sim=ctx.window.FlightScene.create({appendChild(){}});sim.render(P.initial(
 let meshes=0;rendered[0].scene.traverse(o=>{if(o.isMesh)meshes++});assert(meshes>100);assert.equal(rendered[1].camera.parent.position.y,1600);
 const s=P.initial('acro');s.q.setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI);sim.render(s,300,false);assert(Math.abs(rendered[2].camera.parent.quaternion.dot(s.q))>.99999);assert.equal(sim.toggleView(),'chase');sim.render(s,400,false);assert.equal(rendered[3].camera.position.z,15.5);
 console.log('PASS scene assembly, camera, instrument texture calls:',meshes,'meshes (mock renderer; no WebGL test)');
+sim.toggleView();const level=P.initial('air');level.stall=false;for(let i=0;i<15;i++){sim.render(level,600+i*16.67,true);const c=rendered.at(-1).camera;assert.equal(c.position.y,0);assert.equal(c.rotation.x,0);}
+console.log('PASS normal flight camera does not vibrate even with buffet enabled');
