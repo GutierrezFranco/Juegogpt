@@ -1,0 +1,34 @@
+name: v0.6 geographic smoke
+on:
+  push:
+    branches: [main, v06-preview]
+    paths: ['v06/**', '.github/workflows/v06-smoke.yml']
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node v06/test.cjs
+      - run: |
+          for f in v06/*.js; do node --check "$f"; done
+      - name: Check actual data endpoints with browser origin
+        run: |
+          curl --fail --retry 2 --max-time 30 -D /tmp/dem.headers -H 'Origin: https://gutierrezfranco.github.io' 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/1317/2423.png' -o /tmp/dem.png
+          curl --fail --retry 2 --max-time 30 -D /tmp/img.headers -H 'Origin: https://gutierrezfranco.github.io' 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/12/2423/1317.jpg' -o /tmp/img.jpg
+          file /tmp/dem.png /tmp/img.jpg
+          grep -i 'access-control-allow-origin' /tmp/dem.headers /tmp/img.headers
+      - name: Browser test (software GPU)
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8000 >/tmp/http.log 2>&1 &
+          node v06/browser-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v06-browser-check
+          path: v06-check.png

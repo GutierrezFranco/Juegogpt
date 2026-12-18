@@ -12,7 +12,7 @@ function create(scene){
  function tex(level,x,z){return new Promise((resolve,reject)=>{let finished=false;const timeout=setTimeout(()=>{finished=true;reject(Error('imagen: tiempo agotado'));},18000);loader.load(G.imageUrl(level,x,z),t=>{if(finished){t.dispose();return;}finished=true;clearTimeout(timeout);t.encoding=T.sRGBEncoding;t.anisotropy=4;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;resolve(t);},undefined,e=>{if(finished)return;finished=true;clearTimeout(timeout);reject(e);});});}
  function createNode(level,x,z,parent=null){
   const div=2**(level-G.Z),size=b.tileSize/div,x0=(x/div-b.ox)*b.tileSize,z0=(z/div-b.oz)*b.tileSize;
-  const res=level===12?96:64,geo=new T.PlaneGeometry(size,size,res,res);geo.rotateX(-Math.PI/2);
+  const res=64,geo=new T.PlaneGeometry(size,size,res,res);geo.rotateX(-Math.PI/2);
   const a=geo.attributes.position,c=new Float32Array(a.count*3);
   for(let i=0;i<a.count;i++){const wx=x0+size/2+a.getX(i),wz=z0+size/2+a.getZ(i);const h=P.terrain(wx,wz);a.setY(i,h);const shade=Math.min(1,Math.max(0,(h+100)/1400));c.set([.72+shade*.13,.80-shade*.13,.66-shade*.12],i*3);}
   // Shared edge samples: finer tiles use the parent grid at their outer boundaries.
@@ -45,7 +45,7 @@ function create(scene){
   // Keep base imagery ahead of refinement. Limit traffic to three concurrent requests.
   queue.sort((a,b)=>a.dist-b.dist);detailQueue.sort((a,b)=>a.dist-b.dist);
   while(active<3&&(queue.length||detailQueue.length)){
-   const n=queue.length?queue.shift():detailQueue.shift();if(n.state!==0)continue;
+   const useDetail=detailQueue.length&&(!queue.length||(detailQueue[0].dist<6500&&queue[0].dist>8500));const n=useDetail?detailQueue.shift():queue.shift();if(n.state!==0)continue;
    n.state=1;active++;
    tex(n.level,n.x,n.z).then(t=>{n.mesh.material=new T.MeshStandardMaterial({map:t,color:0xffffff,roughness:1,metalness:0});n.state=2;loaded++;}).catch(()=>{n.state=3;failed++;}).finally(()=>active--);
   }

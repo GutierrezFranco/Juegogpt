@@ -25,7 +25,7 @@ function initial(mode=false){
   const approach=mode==='approach',scenic=mode==='scenic',speedhigh=mode==='speedhigh';
   const y=scenic?2200:approach?170:low?75:speedhigh?4200:acro?4200:air?1600:AIRCRAFT.gearHeight,v=scenic?180:approach?85:low||speedhigh?1000/3.6:acro?275:air?210:0,z=scenic?4500:approach?3400:low||speedhigh?800:470;
   const q=Q(),vel=V(0,0,-v);if(air)q.setFromAxisAngle(R,approach?.04:.025);if(approach)vel.y=-4.3;
-  if(scenic){const heading=-2.06;q.setFromEuler(new THREE.Euler(.015,-heading,0,'YXZ'));vel.set(Math.sin(heading)*v,0,-Math.cos(heading)*v);}
+  if(scenic){const heading=-1.73;q.setFromEuler(new THREE.Euler(.015,-heading,0,'YXZ'));vel.set(Math.sin(heading)*v,0,-Math.cos(heading)*v);}
   const s={x:scenic?-6000:0,z,y,v,vel,q,omega:V(),accel:V(),pitch:0,bank:0,heading:0,gamma:0,vs:0,ground:!air,
     gear:!air||approach,gearTarget:!air||approach,gearPos:!air||approach?1:0,gearNotice:'',gearNoticeTime:0,brake:false,throttle:scenic?.58:approach?.35:air?.76:0,crash:false,crashReason:'',
     load:1,alpha:0,beta:0,fuel:1,stall:false,overspeed:false,assist:true,ias:0,mach:0,agl:y,elapsed:0};
