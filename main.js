@@ -4,13 +4,40 @@ const $=id=>document.getElementById(id),P=window.FlightPhysics;
 function fatal(error){const e=$('fatal');e.classList.remove('hide');e.textContent='No se pudo iniciar Pulso Flight: '+(error?.message||error)+'. Recargá la página.';}
 window.addEventListener('error',e=>{if(e.error)fatal(e.error)});
 function engineSound(){
-  let ctx,master,turbine,low,noiseGain,rumbleGain,windFilter,engineFilter;
-  function start(){try{if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=0;const compressor=ctx.createDynamicsCompressor();master.connect(compressor).connect(ctx.destination);
-    turbine=ctx.createOscillator();turbine.type='triangle';engineFilter=ctx.createBiquadFilter();engineFilter.type='lowpass';engineFilter.frequency.value=550;const whistle=ctx.createGain();whistle.gain.value=.025;turbine.connect(engineFilter).connect(whistle).connect(master);turbine.start();
-    low=ctx.createOscillator();low.type='sawtooth';const lowF=ctx.createBiquadFilter();lowF.type='lowpass';lowF.frequency.value=130;rumbleGain=ctx.createGain();rumbleGain.gain.value=.015;low.connect(lowF).connect(rumbleGain).connect(master);low.start();
-    const b=ctx.createBuffer(1,ctx.sampleRate*4,ctx.sampleRate),d=b.getChannelData(0);let last=0;for(let i=0;i<d.length;i++){last=(last+.022*(Math.random()*2-1))/1.022;d[i]=last*5;}const src=ctx.createBufferSource();src.buffer=b;src.loop=true;windFilter=ctx.createBiquadFilter();windFilter.type='lowpass';noiseGain=ctx.createGain();src.connect(windFilter).connect(noiseGain).connect(master);src.start();}
-    ctx.resume();}catch{}}
-  function update(s,paused){if(!ctx)return;const t=ctx.currentTime,ab=Math.max(0,(s.throttle-.82)/.18);master.gain.setTargetAtTime(paused?0:.9,t,.10);turbine.frequency.setTargetAtTime(72+s.throttle*210,t,.12);engineFilter.frequency.setTargetAtTime(180+s.throttle*1100,t,.15);low.frequency.setTargetAtTime(38+s.throttle*32,t,.12);rumbleGain.gain.setTargetAtTime(.012+s.throttle*.034+ab*.035,t,.13);noiseGain.gain.setTargetAtTime(.018+s.v*.00030+ab*.055,t,.20);windFilter.frequency.setTargetAtTime(350+s.v*5,t,.2);}
+  let ctx,master,output,turbine,fan,rumble,wind,compressor,afterburner,roll,warning,oldGear=1,oldGround=true;
+  function bus(source,type,f,q=0.7){
+    const filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+    filter.type=type;filter.frequency.value=f;filter.Q.value=q;gain.gain.value=0;source.connect(filter).connect(gain).connect(output);return {filter,gain};
+  }
+  function start(){try{if(!ctx){
+      ctx=new (window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=0;
+      output=ctx.createBiquadFilter();output.type='lowpass';output.frequency.value=3000;output.Q.value=.1;
+      compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-17;compressor.ratio.value=3;output.connect(master).connect(compressor).connect(ctx.destination);
+      // Continuous synthesized noise with broadband and brown components; layered fan, jet exhaust, wind and wheels.
+      const length=ctx.sampleRate*5,b=ctx.createBuffer(1,length,ctx.sampleRate),d=b.getChannelData(0),lo=ctx.createBuffer(1,length,ctx.sampleRate),l=lo.getChannelData(0);
+      let seed=663,integ=0;for(let i=0;i<length;i++){seed=(seed*1664525+1013904223)>>>0;const white=(seed/4294967296)*2-1;integ=(integ+.032*white)/1.032;d[i]=white*.6+integ*1.4;l[i]=integ*5;}
+      function loop(buffer){const source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;source.start();return source;}
+      const noise=loop(b),lowNoise=loop(lo);
+      rumble=bus(lowNoise,'lowpass',150);wind=bus(noise,'bandpass',1100,.48);afterburner=bus(noise,'lowpass',420,.55);roll=bus(lowNoise,'bandpass',76,.65);
+      const os=ctx.createOscillator();os.type='triangle';os.frequency.value=90;os.start();turbine=bus(os,'lowpass',520,.75);turbine.os=os;
+      const high=ctx.createOscillator();high.type='sine';high.frequency.value=280;high.start();fan=bus(high,'bandpass',730,1.15);fan.os=high;
+      const tone=ctx.createOscillator();tone.type='sine';tone.frequency.value=710;tone.start();warning=bus(tone,'lowpass',900);
+    }ctx.resume();}catch{}}
+  function transient(freq,level,seconds){if(!ctx||!master)return;try{const t=ctx.currentTime,osc=ctx.createOscillator(),g=ctx.createGain();osc.type='triangle';osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(freq*.38,t+seconds);g.gain.setValueAtTime(level,t);g.gain.exponentialRampToValueAtTime(.0001,t+seconds);osc.connect(g).connect(output);osc.start(t);osc.stop(t+seconds+.02);}catch{}}
+  function update(s,paused,exterior){
+    if(!ctx||!warning)return;const t=ctx.currentTime,p=s.throttle,ab=Math.max(0,(p-.82)/.18),speed=Math.max(0,s.v),density=Math.exp(-Math.max(0,s.y)/10000);
+    const at=(a,v,tau=.12)=>a.setTargetAtTime(v,t,tau);
+    at(master.gain,paused?0:.9,.10);at(output.frequency,exterior?7200:2350+speed*3,.20);
+    at(turbine.os.frequency,67+p*167,.16);at(turbine.filter.frequency,250+p*820,.15);at(turbine.gain.gain,.012+p*.028);
+    at(fan.os.frequency,280+p*830,.15);at(fan.filter.frequency,500+p*730,.16);at(fan.gain.gain,.003+p*.016);
+    at(rumble.filter.frequency,75+p*170,.18);at(rumble.gain.gain,.021+p*.15+ab*.07,.18);
+    at(wind.filter.frequency,520+speed*5.5,.20);at(wind.gain.gain,Math.min(.18,speed*speed*.00000165)*density*(exterior?1.1:.75),.20);
+    at(afterburner.filter.frequency,230+ab*480,.10);at(afterburner.gain.gain,ab*.19,.17);
+    at(roll.filter.frequency,44+Math.min(speed,110)*.80,.20);at(roll.gain.gain,s.ground?Math.min(.13,speed*.00165):0,.15);
+    at(warning.gain.gain,!paused&&s.stall&&Math.sin(s.elapsed*12)>0?.025:0,.06);
+    if(!paused&&Math.abs(s.gearPos-oldGear)>.006&&((oldGear>.999)||(oldGear<.001)))transient(170,.035,.25);
+    if(!paused&&s.ground&&!oldGround)transient(92,.085,.40);oldGear=s.gearPos;oldGround=s.ground;
+  }
   return {start,update};
 }
 function host(){
@@ -29,16 +56,16 @@ function host(){
   }
   const link=FlightControls.hostLink(action);
   function reset(mode='runway'){if(mode===false)mode='runway';if(mode===true)mode='air';lastMode=mode;setTest(mode==='stability');s=P.initial(stability?'air':mode);capture();pitchFilter.reset();rollFilter.reset();s.assist=$('assist').checked;power=s.throttle;if(!stability)link.preset(power);acc=0;started=true;sim.centerView();setPaused(false);}
-  $('toggle').onclick=()=>setPaused(!paused);$('start').onclick=()=>reset('runway');$('air').onclick=()=>reset('air');$('low').onclick=()=>reset('low');$('acro').onclick=()=>reset('acro');$('approach').onclick=()=>reset('approach');$('resume').onclick=()=>setPaused(false);$('stability').onclick=()=>reset('stability');$('diag').onchange=()=>setTest(stability);$('view').onclick=()=>action('view');
+  $('toggle').onclick=()=>setPaused(!paused);$('start').onclick=()=>reset('runway');$('air').onclick=()=>reset('air');$('low').onclick=()=>reset('low');$('acro').onclick=()=>reset('acro');$('scenic').onclick=()=>reset('scenic');$('approach').onclick=()=>reset('approach');$('resume').onclick=()=>setPaused(false);$('stability').onclick=()=>reset('stability');$('diag').onchange=()=>setTest(stability);$('view').onclick=()=>action('view');
   $('shownav').onchange=()=>$('navpanel').classList.toggle('hide',!$('shownav').checked);
   let drag=null;const viewport=$('world');viewport.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];viewport.setPointerCapture(e.pointerId);});viewport.addEventListener('pointermove',e=>{if(!drag)return;sim.lookBy((e.clientX-drag[0])*.005,(e.clientY-drag[1])*.005);drag=[e.clientX,e.clientY];});for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,()=>drag=null);
   $('keyboard').onclick=()=>{link.release();$('network').textContent='Modo teclado · podés reconectar con los QR';};
   $('fullscreen').onclick=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else document.documentElement.webkitRequestFullscreen?.();}catch{}};
-  $('quality').onchange=()=>sim.quality(+$('quality').value);
+  $('quality').onchange=()=>sim.quality(+$('quality').value);$('weather').onchange=()=>sim.weather($('weather').value);$('fov').onchange=()=>sim.fov(+$('fov').value);
   window.addEventListener('keydown',e=>{if(e.target?.matches('select,input,button')&&e.key!=='Escape')return;const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys[k]=true;if(e.repeat)return;if(k==='escape')setPaused(!paused);if(k==='g')action('gear');if(k==='b')action('brake');if(k==='r')reset(lastMode);if(k==='c')action('view');if(k==='0')action('lookcenter');});
   window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>keys={});
   // Remove focus on flight start so keyboard controls work immediately after clicking a button.
-  for(const id of ['start','air','low','acro','approach','stability','resume','toggle','view'])$(id).addEventListener('click',()=>$(id).blur());
+  for(const id of ['start','air','low','acro','scenic','approach','stability','resume','toggle','view'])$(id).addEventListener('click',()=>$(id).blur());
   function loop(now){
     requestAnimationFrame(loop);
     frameMs=Math.max(0,now-last);peakFrame=Math.max(peakFrame,frameMs);const dt=Math.min(.10,frameMs/1000);last=now;
@@ -67,7 +94,7 @@ function host(){
     // Interpolate adjacent simulation poses, keeping 120 Hz physics independent of screen rate.
     const t=paused?1:P.clamp(acc*120,0,1);
     const visual={...s,x:previous.x+(s.x-previous.x)*t,y:previous.y+(s.y-previous.y)*t,z:previous.z+(s.z-previous.z)*t,q:renderQ.copy(previous.q).slerp(s.q,t)};
-    sim.render(visual,now,$('shake').checked&&!paused&&!stability);audio.update(s,paused||s.crash);
+    sim.render(visual,now,$('shake').checked&&!paused&&!stability);audio.update(s,paused||s.crash,sim.getView?.()==='chase');
     if(now-feedbackLast>250){link.feedback(s,paused);feedbackLast=now;}
     frame++;if(now-fpst>=1000){$('fps').textContent=Math.round(frame*1000/(now-fpst))+' FPS';frame=0;fpst=now;peakFrame=0;}
   }

@@ -8,14 +8,25 @@ const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),Q=()=>new THREE.Quaternion();
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)},approach=(a,b,k,dt)=>mix(a,b,1-Math.exp(-k*dt));
 const G=9.80665,DOWN=V(0,-G,0),UP=V(0,1,0),F=V(0,0,-1),R=V(1,0,0);
 const AIRCRAFT={mass:10500,wingArea:31,thrustMilitary:76000,thrustAB:132000,gearHeight:2.45,gearTime:1.8};
+// Shared terrain geometry/collision heightfield. Original fictional mountain basin.
 function terrain(x,z){
-  const runway=smooth(480,3500,Math.abs(x));
-  const ridge=1-Math.abs(Math.sin(x*.00062+Math.sin(z*.00037)*1.5));
-  const distant=360+270*Math.sin(x*.00022+z*.00017)+140*Math.sin(x*.00051-z*.00029)+95*Math.cos(z*.00065)+280*ridge*ridge;
-  const detail=26*Math.sin(x*.006+z*.004)+16*Math.sin(x*.012-z*.009)+10*Math.cos(x*.019+z*.013);
-  const lake=(Math.pow((x-5500)/2400,2)+Math.pow((z+6200)/3900,2));
-  const basin=1-smooth(.65,1.45,lake);
-  return Math.max(-24,runway*Math.max(22,distant+detail)*(1-basin)-basin*23);
+  const valleyCenter=700*Math.sin(z/5400)+330*Math.sin(z/2300);
+  const d=x-valleyCenter;
+  const west=smooth(850,4300,-d),east=smooth(1400,5400,d);
+  const curvingRidge=1-Math.abs(Math.sin(d*.00047+Math.sin(z*.00026)*1.45+.42*Math.sin(z*.00059)));
+  const ridgeWest=520+480*(.5+.5*Math.sin(z*.00029+Math.sin(x*.00038)))+920*Math.pow(curvingRidge,1.9);
+  const ridgeEast=190+250*(.5+.5*Math.sin(x*.00030-z*.00049))+570*Math.pow(curvingRidge,2.2);
+  const foothills=55+44*Math.sin(x*.0011+z*.00049)+35*Math.sin(z*.0016-x*.0014);
+  const roughness=24*Math.sin(x*.0041+z*.0033)+17*Math.sin(x*.0097-z*.0059)+10*Math.cos(x*.017+z*.019)+32*(1-Math.abs(Math.sin(x*.0025+z*.0014+Math.sin(z*.0031))));
+  let h=Math.max(3,foothills+west*ridgeWest+east*ridgeEast+roughness*(.3+.7*Math.max(west,east)));
+  // Flatten only the airport and its immediate safety/approach corridor, not the entire landscape.
+  const airport=(1-smooth(260,1050,Math.abs(x)))*(1-smooth(2650,4750,Math.abs(z+1050)));
+  h*=1-airport;
+  // Winding reservoir and irregular natural shoreline, cut into the same heightfield used by collisions.
+  const lx=(x-5500-360*Math.sin((z+6200)/1250))/2350,lz=(z+6200)/3650;
+  const basin=1-smooth(.68,1.22,lx*lx+lz*lz);
+  h=h*(1-basin)-basin*35;
+  return Math.max(-35,h);
 }
 const groundHeight=(x,z)=>Math.max(terrain(x,z),0);
 function getAttitude(s){
@@ -29,11 +40,12 @@ function getAttitude(s){
 }
 function initial(mode=false){
   const air=mode!==false&&mode!=='runway',low=mode==='low',acro=mode==='acro';
-  const approach=mode==='approach';
-  const y=approach?170:low?210:acro?4200:air?1600:AIRCRAFT.gearHeight,v=approach?85:low?235:acro?275:air?210:0,z=approach?3400:low?-1700:470;
+  const approach=mode==='approach',scenic=mode==='scenic';
+  const y=scenic?980:approach?170:low?210:acro?4200:air?1600:AIRCRAFT.gearHeight,v=scenic?180:approach?85:low?235:acro?275:air?210:0,z=scenic?650:approach?3400:low?-1700:470;
   const q=Q(),vel=V(0,0,-v);if(air)q.setFromAxisAngle(R,approach?.04:.025);if(approach)vel.y=-4.3;
-  const s={x:0,z,y,v,vel,q,omega:V(),accel:V(),pitch:0,bank:0,heading:0,gamma:0,vs:0,ground:!air,
-    gear:!air||approach,gearTarget:!air||approach,gearPos:!air||approach?1:0,gearNotice:'',gearNoticeTime:0,brake:false,throttle:approach?.35:air?.76:0,crash:false,crashReason:'',
+  if(scenic){const heading=.68;q.setFromEuler(new THREE.Euler(.015,-heading,0,'YXZ'));vel.set(Math.sin(heading)*v,0,-Math.cos(heading)*v);}
+  const s={x:scenic?-700:0,z,y,v,vel,q,omega:V(),accel:V(),pitch:0,bank:0,heading:0,gamma:0,vs:0,ground:!air,
+    gear:!air||approach,gearTarget:!air||approach,gearPos:!air||approach?1:0,gearNotice:'',gearNoticeTime:0,brake:false,throttle:scenic?.58:approach?.35:air?.76:0,crash:false,crashReason:'',
     load:1,alpha:0,beta:0,fuel:1,stall:false,overspeed:false,assist:true,ias:0,mach:0,agl:y,elapsed:0};
   return getAttitude(s);
 }

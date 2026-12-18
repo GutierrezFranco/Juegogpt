@@ -37,7 +37,7 @@ function roomId(){const a=new Uint8Array(6);crypto.getRandomValues(a);return Arr
 function hostLink(onAction){
   const room=roomId(),slots={},pings={},rtt={},base=new URL(location.href);base.search='';base.hash='';
   let peer,active=true,desiredPower=0;
-  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','031');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
+  for(const role of ['stick','throttle']){const u=new URL(base);u.searchParams.set('c',room);u.searchParams.set('role',role);u.searchParams.set('v','04');$('url-'+role).href=u.href;qr($('qr-'+role),u.href);}
   function init(){
     try{peer=new Peer('pulso-flight-'+room);peer.on('open',()=>{$('network').textContent='Sala lista · escaneá los QR';});peer.on('disconnected',()=>{$('network').textContent='Reconectando señalización…';setTimeout(()=>{try{if(peer.disconnected&&!peer.destroyed)peer.reconnect()}catch{}},800);});
       peer.on('error',e=>{$('network').textContent='Red: '+e.type+' · teclado disponible';});
