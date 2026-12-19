@@ -1,0 +1,26 @@
+name: Visual audit of integrated flight experience
+on:
+  push:
+    paths: ['v09/**', '.github/workflows/v09.yml']
+  workflow_dispatch:
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node v08/test.cjs && node v07/test.cjs && node v06/test.cjs
+      - run: |
+          for f in v09/*.js; do node --check "$f"; done
+      - run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8000 >/tmp/http.log 2>&1 &
+          node v09/browser-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v09-visual-audit
+          path: v09-*.png
