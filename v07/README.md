@@ -1,0 +1,2 @@
+# Integration build
+Four guided missions with scoring, map and in-world targets; two scenic aircraft; forward canopy and avionics redesign. Existing terrain, physical controls, sound, weather and flight physics retained. Original fictional cockpit, not a validated F-16 or commercial quality claim. Hardware and real webcam require validation; no licensed recorded audio, true multiplayer or photorealistic cabin.

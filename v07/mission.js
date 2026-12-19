@@ -1,0 +1,15 @@
+(function(root){'use strict';
+const catalog={solo:{name:'Primer vuelo',start:'runway'},precision:{name:'Aterrizaje de precisión',start:'approach'},speed:{name:'Desafío rasante',start:'low'},circuit:{name:'Circuito de las sierras',start:'scenic'}};
+const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function create(k,geo){if(!catalog[k])return null;const gate=(name,x,z,y,r)=>({type:'gate',name,x,z,y,r});let stages;
+if(k==='solo')stages=[{type:'takeoff',name:'Despegá y ascendé a 35 m'},{type:'gear',name:'Retraé el tren en vuelo'},{type:'climb',name:'Nivelá por encima de 500 m AGL'}];
+if(k==='precision')stages=[{type:'approach',name:'Alineá la pista y descendé'},{type:'land',name:'Tocá pista suavemente'},{type:'stop',name:'Frená hasta detenerte'}];
+if(k==='speed')stages=[gate('Paso 1',0,-1200,75,240),gate('Paso 2',0,-3100,geo.height(0,-3100)+120,320),gate('Paso 3',0,-5100,geo.height(0,-5100)+170,400)];
+if(k==='circuit'){const a=geo.point(-31.373,-64.466),b=geo.point(-31.295,-64.296);stages=[gate('Lago San Roque',a.x,a.z,geo.height(a.x,a.z)+1200,1200),gate('Villa Allende',b.x,b.z,geo.height(b.x,b.z)+1100,1100),gate('Regreso a base',0,-1020,1200,1000)];}
+return {kind:k,name:catalog[k].name,stages,index:0,status:'active',time:0,score:0,previous:null};}
+function guidance(m,s){if(!m||m.status!=='active')return null;const g=m.stages[m.index];if(g.type!=='gate')return g;const dx=g.x-s.x,dz=g.z-s.z;return {...g,distance:Math.hypot(dx,dz),bearing:(Math.atan2(dx,-dz)*180/Math.PI+360)%360,turn:angle(Math.atan2(dx,-dz)-s.heading)*180/Math.PI,dy:g.y-s.y};}
+function segment(a,b,g){if(!a)return Math.hypot(b.x-g.x,b.y-g.y,b.z-g.z);const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,t=Math.max(0,Math.min(1,((g.x-a.x)*x+(g.y-a.y)*y+(g.z-a.z)*z)/Math.max(1,x*x+y*y+z*z)));return Math.hypot(a.x+x*t-g.x,a.y+y*t-g.y,a.z+z*t-g.z);}
+function update(m,s,dt){if(!m||m.status!=='active')return;m.time+=dt;if(s.crash){m.status='failed';return;}const g=m.stages[m.index];let ok=false;
+switch(g.type){case 'gate':ok=!s.ground&&segment(m.previous,s,g)<=g.r&&(m.kind!=='speed'||(s.agl>20&&s.agl<450&&s.v>140));break;case 'takeoff':ok=!s.ground&&s.agl>35;break;case 'gear':ok=!s.ground&&s.gearPos<.01;break;case 'climb':ok=s.agl>500&&Math.abs(s.bank)<.30&&Math.abs(s.vs)<15;break;case 'approach':ok=!s.ground&&s.z<2200&&s.z>630&&Math.abs(s.x)<150&&Math.abs(angle(s.heading))<.20&&s.gearPos>.99&&s.vs<0;break;case 'land':ok=s.ground&&s.gear&&Math.abs(s.x)<34;break;case 'stop':ok=s.ground&&s.v<3;break;}
+m.previous={x:s.x,y:s.y,z:s.z};if(ok){m.score+=100;m.index++;m.previous=null;if(m.index===m.stages.length)m.status='complete';}}
+const api={catalog,create,guidance,update,segment};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.FlightMission=api;})(typeof window!=='undefined'?window:globalThis);
