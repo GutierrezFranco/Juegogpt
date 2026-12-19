@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),T=require('../lib/three.min.js'),AC=require('./cockpit.js');
+const dir=path.join(__dirname,'assets/flightgear/');
+const a=AC.parse(fs.readFileSync(dir+'Models/Cockpit/Main/cockpit.ac','utf8'));
+const r=AC.build(a,T,'https://example.test/Models/Cockpit/Main/cockpit.ac',{load(){return new T.Texture()}},o=>o.name!=='hud-optic');
+assert(r.triangles>2000);const box=new T.Box3().setFromObject(r.group);assert(box.min.x<-5&&box.max.x>-3.5);assert(box.min.y<0&&box.max.y>.65);assert(box.max.z>.5);
+const g=new T.Group();g.applyMatrix4(AC.acToThree(T));g.position.set(0,-.8579,4.105);g.add(r.group);const b=new T.Box3().setFromObject(g);assert(b.min.z<-1&&b.max.z>.5);assert(b.max.y<.1);assert(b.min.x<-.5&&b.max.x>.5);
+const m=AC.parse(fs.readFileSync(dir+'Models/Cockpit/Avionics/MFD/mfd.ac','utf8'));const q=AC.build(m,T,'https://example.test/Models/Cockpit/Avionics/MFD/mfd.ac',{load(){return new T.Texture()}},o=>!o.texture.includes('tranbg'));assert(q.triangles>500);
+for(const file of ['Sounds/GEED/interior_ground_stereo.wav','Sounds/GEED/afterburner_interior.wav','Sounds/engine-int.wav','Sounds/gear-lock-internal.wav','Sounds/breathing.wav']){const h=fs.readFileSync(dir+file);assert.equal(h.subarray(0,4).toString(),'RIFF');assert.equal(h.subarray(8,12).toString(),'WAVE');}
+const geo=require('../v06/geo.js');geo.installTestData((x,z)=>490);global.FlightGeo=geo;const P=require('./physics.js');
+assert(Math.abs(P.atmosphere(0).rho-1.225)<.002);assert(P.atmosphere(11000).rho<.4);assert(P.groundLiftFactor(0)>P.groundLiftFactor(20));let s=P.initial('runway');assert(!P.requestGear(s));for(let i=0;i<2640;i++)P.step(s,{power:1,pitch:s.v>60&&s.pitch<.2?.45:0},1/120);assert(!s.ground&&!s.crash);
+let a2=P.initial('air');for(let i=0;i<3600;i++)P.step(a2,{power:.76},1/120);assert(!a2.crash&&Number.isFinite(a2.v));console.log({cockpitTriangles:r.triangles,mfdTriangles:q.triangles,altitude:s.y,neutralV:a2.v});

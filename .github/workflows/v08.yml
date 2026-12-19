@@ -1,0 +1,26 @@
+name: v0.8 integrated cockpit and audio
+on:
+  push:
+    paths: ['v08/**', '.github/workflows/v08.yml']
+  workflow_dispatch:
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node v08/test.cjs && node v07/test.cjs && node v06/test.cjs
+      - run: |
+          for f in v08/*.js; do node --check "$f"; done
+      - run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8000 >/tmp/http.log 2>&1 &
+          node v08/browser-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v08-visual-check
+          path: v08-*.png
