@@ -1,0 +1,2 @@
+# Flight challenges
+Timed gate race against a deterministic virtual pace rival, formation flight with moving leader, and aerobatic challenge. Actual existing physics retained. No multiplayer. Visual markers and progress HUD. v0.9 graphics remain. Logic tests do not establish subjective enjoyment or difficulty. Previous builds untouched.

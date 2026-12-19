@@ -1,0 +1,24 @@
+name: Flight challenge integration
+on:
+  push:
+    paths: ['v10/**', '.github/workflows/v10.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node v10/test.cjs && node v08/test.cjs
+      - run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8000 >/tmp/http.log 2>&1 &
+          node v10/browser-test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v10-gameplay
+          path: v10-*.png
