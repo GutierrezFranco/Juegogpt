@@ -41,6 +41,56 @@ function readPose(w,cal){
  }
  return out;
 }
+// Solve the measured wrist target with a two-bone chain, keeping the elbow
+// in the observed bending plane. No punch animation and no changing limb lengths.
+function solveArm(sh,wrist,elbow,u,f){
+ const delta=wrist.clone().sub(sh),d=clamp(delta.length(),Math.abs(u-f)+.008,u+f-.002);
+ const axis=delta.lengthSq()>1e-6?delta.normalize():V(0,0,1);
+ let pole=elbow.clone().sub(sh);pole.addScaledVector(axis,-pole.dot(axis));
+ if(pole.lengthSq()<1e-5){pole=V(0,-1,0).addScaledVector(axis,axis.y);if(pole.lengthSq()<1e-5)pole=V(1,0,0).addScaledVector(axis,-axis.x);}
+ pole.normalize();const a=(u*u-f*f+d*d)/(2*d),h=Math.sqrt(Math.max(0,u*u-a*a));
+ return {el:sh.clone().addScaledVector(axis,a).addScaledVector(pole,h),wr:sh.clone().addScaledVector(axis,d)};
+}
+function medianVector(frames){return V(...['x','y','z'].map(k=>median(frames.map(v=>v[k]))));}
+function setGuard(cal,poses){
+ if(!cal||poses.length<8)return false;cal.guard={};cal.reach={};
+ for(const s of ['L','R']){
+  const a=poses.map(p=>p.arms[s]).filter(Boolean);if(a.length<8)return false;
+  const wr=medianVector(a.map(v=>v.wr)),sh=medianVector(a.map(v=>v.sh)),el=medianVector(a.map(v=>v.el));
+  // The virtual eyes must not be intersected by a fist; the user's guard
+  // itself remains the reference, rather than a canned hand pose.
+  cal.guard[s]={wr,sh,el,depth:clamp(wr.z,.20,.25)};
+ }
+ return true;
+}
+function retarget(p,cal){
+ if(!p||!cal?.guard)return p;
+ for(const s of ['L','R']){
+  const a=p.arms[s],g=cal.guard[s];if(!a||!g)continue;
+  const w=a.wr.clone(),rawDepth=w.z-g.wr.z;
+  const reach=cal.reach?.[s],gain=reach?clamp((reach.target-g.depth)/Math.max(.035,reach.raw-g.wr.z),.8,2.1):1.18;
+  w.z=Math.max(.16,g.depth+rawDepth*(rawDepth>0?gain:.85));
+  // Keep a clear optical near-space without snapping to a predefined guard.
+  // The elbow follows its measured pole and the measured wrist x/y are retained.
+  const result=solveArm(a.sh,w,a.el,a.upper,a.lower);
+  a.el=result.el;a.wr=result.wr;a.hand=a.wr.clone().sub(a.el).normalize();
+ }
+ return p;
+}
+function wristPoint(a){return a.wr.clone().addScaledVector(a.wr.clone().sub(a.el).normalize(),.095);}
+function learnReach(cal,side,poses){
+ const g=cal?.guard?.[side],a=poses.map(p=>p.arms[side]).filter(Boolean);if(!g||a.length<8)return false;
+ const wr=medianVector(a.map(v=>v.wr)),sh=medianVector(a.map(v=>v.sh)),el=medianVector(a.map(v=>v.el));if(wr.z-g.wr.z<.025)return false;
+ const sample=a[0],maxDepth=sh.z+Math.sqrt(Math.max(.001,(sample.upper+sample.lower-.018)**2-(wr.x-sh.x)**2-(wr.y-sh.y)**2));
+ const target=clamp(Math.min(maxDepth,g.depth+Math.max(.10,(wr.z-g.wr.z)*1.35)),g.depth+.06,.67);
+ cal.reach[side]={raw:wr.z,target};
+ const p={arms:{[side]:{...sample,sh,el,wr,hand:sample.hand.clone()}}};retarget(p,cal);cal.reach[side].point=wristPoint(p.arms[side]);return true;
+}
+function bagReach(cal){
+ if(!cal?.reach?.L?.point||!cal?.reach?.R?.point)return .38;
+ const front=['L','R'].map(s=>{const p=cal.reach[s].point;return p.z+Math.sqrt(Math.max(.0025,.25**2-Math.min(.23,Math.abs(p.x))**2))-.19-.045;});
+ return Math.round(clamp(Math.min(...front),.27,.75)*100)/100;
+}
 function onlyArms(asset){
  const geo=asset.geo.clone(),si=geo.attributes.skinIndex,sw=geo.attributes.skinWeight,arms=new Set(asset.meta.bones.map((b,i)=>/^(upper|fore|hand)/.test(b.name)?i:-1).filter(i=>i>=0)),src=geo.index,by={L:[],R:[]};
  const weight=(i,s)=>{let n=0;for(let k=0;k<4;k++){let j=si.array[i*4+k];if(arms.has(j)&&(!s||asset.meta.bones[j].name.endsWith(s)))n+=sw.array[i*4+k];}return n;};
@@ -67,37 +117,47 @@ class LiveArms{
   this.f=new RealFighter.Fighter(onlyArms(asset),color,'POV');
   this.group=this.f.group;this.group.visible=false;this.group.position.set(0,-1.6,0);
   this.f.b.head.traverse(o=>{if(o.isMesh)o.visible=false});this.arm={};this.live={L:false,R:false};
-  for(const s of ['L','R']){let b=this.f.b,upper=b['upper'+s],fore=b['fore'+s],hand=b['hand'+s],glove=hand.children.find(x=>x.isGroup);this.arm[s]={upper,fore,hand,glove,ur:fore.position.clone(),fr:hand.position.clone(),hr:glove.quaternion.clone(),rest:new T.Vector3(0,0,1).applyQuaternion(glove.quaternion),foreRest:axialFrame(hand.position.clone(),V(1,0,0)),frame:null,roll:0,current:null,prev:null,velocity:0,stamp:0};}
+  for(const s of ['L','R']){let b=this.f.b,upper=b['upper'+s],fore=b['fore'+s],hand=b['hand'+s],glove=hand.children.find(x=>x.isGroup);this.arm[s]={upper,fore,hand,glove,ur:fore.position.clone(),fr:hand.position.clone(),hr:glove.quaternion.clone(),rest:new T.Vector3(0,0,1).applyQuaternion(glove.quaternion),foreRest:axialFrame(hand.position.clone(),V(1,0,0)),frame:null,roll:0,current:null,prev:null,velocity:0,stamp:0,lastSeen:0,rawPoint:null,target:null};glove.scale.setScalar(.82);}
  }
- apply(data,origin,now,phone){
-  if(!data){this.group.visible=false;for(const s of ['L','R']){const a=this.arm[s];a.prev=null;a.velocity=0;a.stamp=0;a.current=null;a.frame=null;}return;}this.group.visible=true;this.group.position.copy(origin).add(V(0,-1.6,0));this.group.updateMatrixWorld(true);
-  for(const s of ['L','R']){let a=this.arm[s],target=data.arms[s];this.live[s]=!!target;
-   if(!target){a.glove.visible=false;a.prev=null;a.velocity=0;a.current=null;a.frame=null;a.stamp=0;continue;}a.glove.visible=true;
-   const dt=a.stamp?clamp((now-a.stamp)/1000,.005,.2):.034;a.stamp=now;const k=1-Math.exp(-dt*30);let p=a.current;
-   if(!p){p=a.current={sh:target.sh.clone(),el:target.el.clone(),wr:target.wr.clone(),hand:target.hand.clone()};}else{for(const q of ['sh','el','wr','hand'])p[q].lerp(target[q],k);}
-   const sh=p.sh.clone().add(origin),upper=p.el.clone().sub(p.sh).normalize(),lower=p.wr.clone().sub(p.el).normalize();
-   const el=sh.clone().addScaledVector(upper,target.upper),wr=el.clone().addScaledVector(lower,target.lower);
+ apply(data,origin,now,phone,sampleStamp=now,constrain=null){
+  this.group.position.copy(origin).add(V(0,-1.6,0));this.group.updateMatrixWorld(true);const visible={};
+  for(const s of ['L','R']){
+   let a=this.arm[s],target=data?.arms[s],observed=!!target&&now-sampleStamp<145;
+   if(observed){a.lastSeen=sampleStamp;a.target=target;}
+   this.live[s]=observed;target=a.target;
+   const held=!!target&&now-a.lastSeen<215;visible[s]=held;a.glove.visible=held;
+   if(!held){a.prev=null;a.velocity=0;a.current=null;a.frame=null;a.stamp=0;a.rawPoint=null;a.point=null;continue;}
+   const dt=a.stamp?clamp((now-a.stamp)/1000,.005,.2):.034;a.stamp=now;
+   const k=1-Math.exp(-dt*32);let p=a.current;
+   if(!p){p=a.current={sh:target.sh.clone(),el:target.el.clone(),wr:target.wr.clone(),hand:target.hand.clone()};}
+   else for(const q of ['sh','el','wr','hand'])p[q].lerp(target[q],k);
+   const sh=p.sh.clone().add(origin),hint=p.el.clone().add(origin),goal=p.wr.clone().add(origin);
+   let {el,wr}=solveArm(sh,goal,hint,target.upper,target.lower);
+   let upper=el.clone().sub(sh).normalize(),lower=wr.clone().sub(el).normalize(),fist=limitDirection(lower,p.hand,Math.PI/12,.55);
+   const raw=wr.clone().addScaledVector(fist,.115*.82);
+   a.rawPoint=raw;a.velocity=observed&&a.prev?clamp(raw.distanceTo(a.prev)/dt,0,18):0;a.prev=observed?raw.clone():null;
+   // Track and score the unconstrained fist. The visual fist may stop at a
+   // virtual solid surface, without ever changing the camera or raw capture.
+   if(constrain){const point=constrain(s,raw);if(point){const adjusted=wr.clone().add(point.clone().sub(raw));({el,wr}=solveArm(sh,adjusted,hint,target.upper,target.lower));upper=el.clone().sub(sh).normalize();lower=wr.clone().sub(el).normalize();fist=limitDirection(lower,fist,Math.PI/12,.55);}}
    a.upper.position.copy(a.upper.parent.worldToLocal(sh.clone()));
    a.fore.position.copy(a.ur).setLength(target.upper);a.hand.position.copy(a.fr).setLength(target.lower);
    a.upper.updateMatrixWorld(true);turn(a.upper.parent,a.upper,upper,a.ur);
-   // Build a full anatomical frame, not just an axis. Keep the thumb inward and
-   // the palm on the same side of the forearm instead of allowing arbitrary roll.
-   const lateral=data.lateral||V(1,0,0),neutral=axialFrame(lower,lateral,a.frame);a.frame=neutral.clone();
-   const roll=Number.isFinite(phone?.[s])?clamp(phone[s],-.62,.62):0;a.roll+=(roll-a.roll)*(1-Math.exp(-dt*14));
+   // Fixed anatomical thumb-in frame, with only narrowly bounded, optional
+   // phone roll. A temporary loss of tracking keeps the previous orientation.
+   const lateral=data?.lateral||V(1,0,0),neutral=axialFrame(lower,lateral,a.frame);a.frame=neutral.clone();
+   const roll=Number.isFinite(phone?.[s])?clamp(phone[s],-.30,.30):0;a.roll+=(roll-a.roll)*(1-Math.exp(-dt*14));
    const foreFrame=neutral.clone().multiply(new T.Quaternion().setFromAxisAngle(V(0,0,1),a.roll));
    a.fore.quaternion.copy(a.fore.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(foreFrame).multiply(a.foreRest.clone().invert()));a.fore.updateMatrixWorld(true);
-   // Camera controls the wrist's position. The phone may ONLY contribute axial
-   // rotation; it cannot rotate the fist backwards or break the wrist alignment.
-   const fist=limitDirection(lower,p.hand,Math.PI/9,.7),bend=new T.Quaternion().setFromUnitVectors(lower,fist),gloveWorld=bend.multiply(foreFrame);
+   const bend=new T.Quaternion().setFromUnitVectors(lower,fist),gloveWorld=bend.multiply(foreFrame);
    a.hand.quaternion.copy(a.hand.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(gloveWorld).multiply(a.hr.clone().invert()));
-   a.hand.updateMatrixWorld(true);let point=this.f.glove(s);a.velocity=a.prev?clamp(point.distanceTo(a.prev)/dt,0,18):0;a.prev=point.clone();a.point=point;
+   a.hand.updateMatrixWorld(true);a.point=this.f.glove(s);
   }
-  const geo=this.f.mesh.geometry,n=geo.userData.leftCount;geo.setDrawRange(this.live.L?0:n,this.live.L?(this.live.R?geo.index.count:n):this.live.R?geo.index.count-n:0);this.group.updateMatrixWorld(true);this.f.mesh.skeleton.update();
+  const geo=this.f.mesh.geometry,n=geo.userData.leftCount;geo.setDrawRange(visible.L?0:n,visible.L?(visible.R?geo.index.count:n):visible.R?geo.index.count-n:0);this.group.visible=!!(visible.L||visible.R);this.group.updateMatrixWorld(true);this.f.mesh.skeleton.update();
  }
 }
 function phoneReference(q){
  const up=V(0,0,1),forward=V(0,0,-1).applyQuaternion(q);forward.z=0;if(forward.length()<.25)return null;forward.normalize();const lateral=up.clone().cross(forward).normalize();return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(lateral,up,forward)).invert();
 }
 function phoneGlove(q,ref){return ref.clone().multiply(q).multiply(new T.Quaternion().setFromAxisAngle(V(0,1,0),Math.PI));}
-g.POVPose={calibrate,readPose,LiveArms,onlyArms,phoneReference,phoneGlove,phoneTwist,limitDirection,axialFrame,readable};
+g.POVPose={calibrate,readPose,LiveArms,onlyArms,phoneReference,phoneGlove,phoneTwist,limitDirection,axialFrame,readable,solveArm,setGuard,retarget,learnReach,bagReach,wristPoint};
 })(globalThis);
