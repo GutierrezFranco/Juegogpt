@@ -1,0 +1,16 @@
+const O=require('./marker-core.js'),{AR}=require('./vendor/aruco.js'),assert=require('node:assert/strict');
+const detector=O.install(AR),W=1920,H=1080,F=W*.80;
+function project(x,y,z,tx,ty,yaw=0,pitch=0,roll=0){let c=Math.cos,s=Math.sin,u=x*c(roll)-y*s(roll),v=x*s(roll)+y*c(roll),X=u*c(yaw),Z=-u*s(yaw),Y=v*c(pitch)-Z*s(pitch),Z2=v*s(pitch)+Z*c(pitch);return{x:F*(X+tx)/(Z2+z)+W/2,y:F*(Y+ty)/(Z2+z)+H/2};}
+function quad(data,pts,shade){let minX=Math.max(0,Math.floor(Math.min(...pts.map(p=>p.x)))),maxX=Math.min(W-1,Math.ceil(Math.max(...pts.map(p=>p.x)))),minY=Math.max(0,Math.floor(Math.min(...pts.map(p=>p.y)))),maxY=Math.min(H-1,Math.ceil(Math.max(...pts.map(p=>p.y))));for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){let inside=true;for(let i=0;i<4;i++){let a=pts[i],b=pts[(i+1)%4];if((b.x-a.x)*(y+.5-a.y)-(b.y-a.y)*(x+.5-a.x)<0){inside=false;break;}}if(inside){let p=(y*W+x)*4;data[p]=data[p+1]=data[p+2]=shade;}}}
+function marker(data,id,z,tx,ty,yaw=0,pitch=0,roll=0){const sz=O.SIZE,cell=sz/7,offset=-sz/2,point=(x,y)=>project(x,y,z,tx,ty,yaw,pitch,roll),rect=(x,y,w,h,color)=>quad(data,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([x,y])=>point(x,y)),color);const quiet=cell*.5;rect(offset-quiet,-(sz+quiet*2)*1.06,sz+quiet*2,(sz+quiet*2)*2.12,240);rect(offset,offset,sz,sz,12);let b=O.bits(id);for(let i=0;i<25;i++)if(b[i]==='1')rect(offset+(i%5+1)*cell,offset+(Math.floor(i/5)+1)*cell,cell,cell,240);return O.plane(sz).map(([x,y])=>point(x,y));}
+function frame(){let a=new Uint8ClampedArray(W*H*4);for(let y=0;y<H;y++)for(let x=0;x<W;x++){let j=(y*W+x)*4,p=85+Math.round(x/W*55+y/H*20);a[j]=a[j+1]=a[j+2]=p;a[j+3]=255;}return a;}
+function testCase(z0,z1,yaw=0,pitch=0,roll=0){let data=frame();let a=marker(data,0,z0,-.22,-.05,yaw,pitch,roll),b=marker(data,1,z1,.23,.07,-yaw,-pitch,-roll);for(let [c,z] of [[a,z0],[b,z1]]){let p=O.pose(c,O.SIZE,F,W,H);assert(p, 'valid projection');assert(Math.abs(p.position[2]-z)<.0001,'exact simulated depth');}
+ const start=performance.now(),m=detector.detect({width:W,height:H,data}),elapsed=performance.now()-start;
+ const results=m.filter(x=>x.id===0||x.id===1).map(x=>({id:x.id,p:O.pose(x.corners,O.SIZE,F,W,H)})).filter(x=>x.p);assert(results.some(x=>x.id===0)&&results.some(x=>x.id===1),'both screen IDs detected');for(const x of results){let z=x.id===0?z0:z1;assert(Math.abs(x.p.position[2]-z)<.12,'rasterized depth error under 12 cm');}
+ console.log('Both IDs: target',z0,z1,'m. Estimated',results.map(x=>[x.id,+x.p.position[2].toFixed(3)]),'processing',Math.round(elapsed),'ms');}
+testCase(.8,1.4,0,0,0);
+testCase(.9,1.3,0,0,0);testCase(1.4,1.7,.55,.12,.3);testCase(1.8,1.9,.25,.16,-.55);
+let empty=detector.detect({width:W,height:H,data:frame()});assert.equal(empty.length,0,'no marker, no optical pose');
+let c=O.plane(O.SIZE).map(([x,y])=>({x:F*x/.7+W/2,y:F*y/.7+H/2}));assert(Math.abs(O.focalSample(c,O.SIZE,.7,W,H)-F)<.001,'measured lens reconstruction');assert(!O.focalSample(c.map(p=>({...p,x:p.x+W*.4})),O.SIZE,.7,W,H),'reject off-axis lens calibration');
+let t=O.createTrack();O.track(t,{position:[0,0,1]},1000);O.track(t,{position:[0,0,.9]},1050);O.track(t,{position:[0,0,.8]},1100);assert(t.velocity>0);O.track(t,{position:[.3,.1,1.4]},1500);assert.equal(t.velocity,0,'reacquisition resets velocity');
+console.log('PASS: optics, marker IDs, focal calibration, empty frame, reacquisition.');
