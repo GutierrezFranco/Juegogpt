@@ -8,3 +8,24 @@ guard[15].visibility=.1;a.apply(POVPose.readPose(guard,c),head,1600,{});assert(!
 a.apply(null,head,1700,{});assert(!a.group.visible);
 let q=new T.Quaternion().setFromEuler(new T.Euler(Math.PI/2,0,0)),ref=POVPose.phoneReference(q);assert(ref);let dir=V(0,0,1).applyQuaternion(POVPose.phoneGlove(q,ref));assert(dir.distanceTo(V(0,0,1))<.001);assert(POVPose.phoneReference(new T.Quaternion())===null);
 console.log('PASS: calibrated lengths; observed wrist position; continuous elbow/wrist change; lost-hand masking; phone frame calibration; no animation trigger.');console.log('Demo arm mesh triangles:',a.f.mesh.geometry.index.count/3);
+require('./motion.js');
+// Wrist always bends within 20 degrees of the tracked forearm, even when phone
+// orientation is completely inconsistent. Verify both handedness and continuity.
+let f=new POVPose.LiveArms(asset),pose=POVPose.readPose(t,c),prevQ={};
+for(let i=0;i<=50;i++){
+ const ang=-1.55+i*3.10/50;
+ for(const s of ['L','R']){const a=pose.arms[s];a.wr.copy(a.el).add(V(Math.sin(ang),.12,Math.cos(ang)).normalize().multiplyScalar(a.lower));a.hand.copy(V(0,-1,-1));}
+ f.apply(pose,head,2000+i*33,{L:.62,R:-.62});
+ for(const s of ['L','R']){let arm=f.arm[s],dir=arm.hand.getWorldPosition(V(0,0,0)).sub(arm.fore.getWorldPosition(V(0,0,0))).normalize(),q=arm.glove.getWorldQuaternion(new T.Quaternion()),fist=V(0,0,1).applyQuaternion(q);
+ assert(dir.angleTo(fist)<=Math.PI/9+.0001,'wrist cannot hyperextend');
+ if(prevQ[s])assert(prevQ[s].angleTo(q)<1.1,'no roll flip');
+ prevQ[s]=q;
+ }
+}
+let zero=new T.Quaternion(),rollQ=new T.Quaternion().setFromAxisAngle(V(0,0,1),2.7);assert(Math.abs(POVPose.phoneTwist(rollQ,zero))<=.62);
+const base={x:.5,y:.4,w:.22,scale:1.8},newRef={x:.5,y:.4,w:.11,scale:3.6};assert(POVMotion.headTarget(newRef,base).distanceTo(V(0,1.62,0))<.001,'shoulder-width change cannot move the camera backwards');
+const scene=new T.Scene(),bag=new T.Group();scene.add(bag);const swing=new POVMotion.Pendulum(scene,bag,.55),fixed=swing.pivot.position.clone();
+const strike=swing.contact('L',V(0,1.45,.40),V(0,1.45,.70),.07);assert(strike&&strike.impulse.z>0,'front hit pushes away');
+let before=bag.localToWorld(V(0,-.6,0));for(let i=0;i<20;i++)swing.step(1/60);let after=bag.localToWorld(V(0,-.6,0));assert(after.z>before.z+.02,'bag swings forward');assert(swing.pivot.position.distanceTo(fixed)<.0001,'anchor fixed');
+swing.reset();let sideHit=swing.contact('R',V(-.45,1.45,.74),V(-.12,1.45,.74),.07);assert(sideHit&&sideHit.impulse.x>0,'hook drives bag sideways');swing.reset();assert(!swing.contact('L',V(0,1.45,.65),V(0,1.45,.35),.07),'withdrawal does not generate an impact');
+console.log('PASS: no backward wrist, no axial flips, bounded phone roll, camera depth fixed, pendulum moves away and sideways, anchor stationary, no withdrawal hit.');
